@@ -1,8 +1,7 @@
 import 'dart:convert';
-// ignore: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import '../../servicos/api_servico.dart';
+import '../../servicos/arquivos_plataforma.dart';
 
 typedef DocumentsPage = TelaDocumentos;
 
@@ -59,12 +58,7 @@ class _TelaDocumentosState extends State<TelaDocumentos> {
   void _baixarDocumento(DocumentoEmpresa doc) {
     if (doc.conteudoBase64.isEmpty) return;
     final bytes = base64Decode(doc.conteudoBase64);
-    final blob = html.Blob([bytes]);
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    html.AnchorElement(href: url)
-      ..setAttribute('download', doc.nomeArquivo)
-      ..click();
-    html.Url.revokeObjectUrl(url);
+    baixarBytesNoNavegador(bytes, doc.nomeArquivo);
   }
 
   Future<void> _abrirModalUpload() async {
@@ -140,27 +134,17 @@ class _TelaDocumentosState extends State<TelaDocumentos> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        final input = html.FileUploadInputElement()
-                          ..accept = '.pdf,.png,.jpg,.jpeg';
-                        input.click();
-                        await input.onChange.first;
-                        final file = input.files?.first;
-                        if (file == null) return;
+                        final arquivo = await selecionarArquivoNoNavegador(
+                          accept: '.pdf,.png,.jpg,.jpeg',
+                        );
+                        if (arquivo == null) return;
 
-                        final reader = html.FileReader();
-                        reader.readAsDataUrl(file);
-                        await reader.onLoadEnd.first;
-
-                        final dataUrl = reader.result?.toString() ?? '';
-                        final idx = dataUrl.indexOf(',');
-                        if (idx != -1) {
-                          setModalState(() {
-                            nomeArquivo = file.name;
-                            tamanhoArquivo = file.size;
-                            conteudoBase64 = dataUrl.substring(idx + 1);
-                            erroForm = null;
-                          });
-                        }
+                        setModalState(() {
+                          nomeArquivo = arquivo.nome;
+                          tamanhoArquivo = arquivo.tamanhoBytes;
+                          conteudoBase64 = base64Encode(arquivo.bytes);
+                          erroForm = null;
+                        });
                       },
                       icon: const Icon(Icons.upload_file),
                       label: Text(

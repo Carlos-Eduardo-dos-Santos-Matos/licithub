@@ -243,6 +243,24 @@ CREATE TABLE tb_acompanhamentos_eventos (
   CONSTRAINT fk_acompanhamentos_eventos_usuarios        FOREIGN KEY (id_usuario)         REFERENCES tb_usuarios (id_usuario)
 );
 
+CREATE TABLE tb_documentos_empresa (
+  id_documento       BIGINT       NOT NULL AUTO_INCREMENT,
+  id_empresa         BIGINT       NOT NULL,
+  id_usuario_upload  BIGINT       NULL,
+  nm_titulo          VARCHAR(200) NOT NULL,
+  nm_arquivo         VARCHAR(255) NOT NULL,
+  ds_extensao        VARCHAR(20)  NOT NULL DEFAULT 'pdf',
+  nr_tamanho_bytes   INT          NOT NULL DEFAULT 0,
+  dt_validade        DATE         NULL,
+  dh_envio           DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ds_conteudo_base64 LONGTEXT     NOT NULL,
+  PRIMARY KEY (id_documento),
+  KEY idx_docs_empresa (id_empresa),
+  KEY idx_docs_validade (id_empresa, dt_validade),
+  CONSTRAINT fk_documentos_empresa_empresas FOREIGN KEY (id_empresa)        REFERENCES tb_empresas (id_empresa),
+  CONSTRAINT fk_documentos_empresa_usuarios FOREIGN KEY (id_usuario_upload) REFERENCES tb_usuarios (id_usuario)
+);
+
 -- =====================================================================
 -- 5. ALERTAS E JORNAL DE LICITAÇÕES
 -- =====================================================================

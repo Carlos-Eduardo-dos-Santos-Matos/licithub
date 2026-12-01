@@ -1,15 +1,40 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../configuracoes/tema_app.dart';
+import '../../servicos/api_servico.dart';
 
-/// Preferências persistidas localmente para recomendações e alertas do usuário.
+/// Preferências sincronizadas com o MySQL (tb_empresas_regioes e tb_filtros_alertas)
+/// com cache/fallback em SharedPreferences.
 class PreferenciasConta {
   static const _kPerfilLicitacoes = 'licithub_perfil_licitacoes';
   static const _kAlertasNotificacoes = 'licithub_alertas_notificacoes';
 
+  static bool get _temSessaoRemota {
+    final t = SessaoUsuario.accessToken;
+    return t != null && t.isNotEmpty && !t.startsWith('local_token_');
+  }
+
   static Future<Map<String, dynamic>> carregarPerfilLicitacoes() async {
     final prefs = await SharedPreferences.getInstance();
+
+    if (_temSessaoRemota) {
+      try {
+        final resp = await http.get(
+          Uri.parse('$apiLicitacoesUrl/api/perfil-licitacoes'),
+          headers: SessaoUsuario.headersAutenticados,
+        );
+        if (resp.statusCode == 200 && resp.body.trim().isNotEmpty) {
+          final map = jsonDecode(resp.body);
+          if (map is Map<String, dynamic>) {
+            await prefs.setString(_kPerfilLicitacoes, jsonEncode(map));
+            return map;
+          }
+        }
+      } catch (_) {}
+    }
+
     final raw = prefs.getString(_kPerfilLicitacoes);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -28,10 +53,37 @@ class PreferenciasConta {
   static Future<void> salvarPerfilLicitacoes(Map<String, dynamic> dados) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kPerfilLicitacoes, jsonEncode(dados));
+
+    if (_temSessaoRemota) {
+      try {
+        await http.put(
+          Uri.parse('$apiLicitacoesUrl/api/perfil-licitacoes'),
+          headers: SessaoUsuario.headersAutenticados,
+          body: jsonEncode(dados),
+        );
+      } catch (_) {}
+    }
   }
 
   static Future<Map<String, dynamic>> carregarAlertas() async {
     final prefs = await SharedPreferences.getInstance();
+
+    if (_temSessaoRemota) {
+      try {
+        final resp = await http.get(
+          Uri.parse('$apiLicitacoesUrl/api/alertas-config'),
+          headers: SessaoUsuario.headersAutenticados,
+        );
+        if (resp.statusCode == 200 && resp.body.trim().isNotEmpty) {
+          final map = jsonDecode(resp.body);
+          if (map is Map<String, dynamic>) {
+            await prefs.setString(_kAlertasNotificacoes, jsonEncode(map));
+            return map;
+          }
+        }
+      } catch (_) {}
+    }
+
     final raw = prefs.getString(_kAlertasNotificacoes);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -52,6 +104,16 @@ class PreferenciasConta {
   static Future<void> salvarAlertas(Map<String, dynamic> dados) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kAlertasNotificacoes, jsonEncode(dados));
+
+    if (_temSessaoRemota) {
+      try {
+        await http.put(
+          Uri.parse('$apiLicitacoesUrl/api/alertas-config'),
+          headers: SessaoUsuario.headersAutenticados,
+          body: jsonEncode(dados),
+        );
+      } catch (_) {}
+    }
   }
 }
 

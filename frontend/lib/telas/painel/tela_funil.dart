@@ -25,27 +25,27 @@ class _TelaFunilState extends State<TelaFunil> {
       'cor': Color(0xFF2563EB),
     },
     {
-      'chave': 'EM_ANALISE',
+      'chave': 'ANALISANDO',
       'titulo': 'Em Análise',
       'cor': Color(0xFF0284C7),
     },
     {
-      'chave': 'PROPOSTA_ENVIADA',
+      'chave': 'PROPOSTA_EM_PREPARO',
+      'titulo': 'Preparando Proposta',
+      'cor': Color(0xFFD97706),
+    },
+    {
+      'chave': 'PARTICIPANDO',
       'titulo': 'Proposta Enviada',
       'cor': Color(0xFF1D4ED8),
     },
     {
-      'chave': 'EMPACADA',
-      'titulo': 'Empacada / Pendência',
-      'cor': Color(0xFFD97706),
-    },
-    {
-      'chave': 'GANHA',
+      'chave': 'GANHOU',
       'titulo': 'Ganha',
       'cor': Color(0xFF16A34A),
     },
     {
-      'chave': 'PERDIDA',
+      'chave': 'PERDEU',
       'titulo': 'Perdida',
       'cor': Color(0xFFDC2626),
     },
@@ -76,13 +76,18 @@ class _TelaFunilState extends State<TelaFunil> {
 
   String _normalizarStatus(dynamic statusRaw) {
     final s = (statusRaw ?? 'INTERESSE').toString().toUpperCase().trim();
-    if (s.contains('ANALISE')) return 'EM_ANALISE';
-    if (s.contains('PROPOSTA')) return 'PROPOSTA_ENVIADA';
-    if (s.contains('EMPAC') || s.contains('PENDEN') || s.contains('TRAV')) {
-      return 'EMPACADA';
+    if (s.contains('ANALIS')) return 'ANALISANDO';
+    if (s == 'PROPOSTA_EM_PREPARO' ||
+        s.contains('PREPARO') ||
+        s.contains('EMPAC') ||
+        s.contains('PENDEN')) {
+      return 'PROPOSTA_EM_PREPARO';
     }
-    if (s.contains('GANH')) return 'GANHA';
-    if (s.contains('PERD') || s.contains('CANCEL')) return 'PERDIDA';
+    if (s == 'PARTICIPANDO' || s.contains('ENVIADA')) return 'PARTICIPANDO';
+    if (s.contains('GANH')) return 'GANHOU';
+    if (s.contains('PERD') || s.contains('DESCART') || s.contains('CANCEL')) {
+      return 'PERDEU';
+    }
     return 'INTERESSE';
   }
 

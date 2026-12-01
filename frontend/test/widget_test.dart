@@ -26,12 +26,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Logo correto com subtítulo LICITAÇÕES no cabeçalho
+      // 1. Logo correto com subtítulo LICITAÇÕES no cabeçalho e no rodapé
       final logoFinder = find.byType(LogoLicitHub);
-      expect(logoFinder, findsOneWidget);
-      expect(find.text('LICITAÇÕES'), findsOneWidget);
+      expect(logoFinder, findsNWidgets(2));
+      expect(find.text('LICITAÇÕES'), findsNWidgets(2));
 
-      final logoWidget = tester.widget<LogoLicitHub>(logoFinder);
+      final logoWidget = tester.widget<LogoLicitHub>(logoFinder.first);
       expect(logoWidget.primaryColor, const Color(0xFF0A2547));
       expect(logoWidget.subtitleColor, const Color(0xFF0A2547));
 
@@ -47,26 +47,27 @@ void main() {
 
       // 2.5. Verifica que o botão "Serviços" rola para a seção intitulada "Serviços" (sem "Visão e valores")
       expect(find.text('Visão e valores'), findsNothing);
-      expect(find.text('Serviços'), findsNWidgets(2));
+      expect(find.text('Serviços'), findsNWidgets(3));
+      expect(find.text('Como funciona'), findsNWidgets(2));
+      expect(find.text('Perguntas frequentes'), findsNWidgets(2));
       await tester.tap(find.widgetWithText(TextButton, 'Serviços'));
       await tester.pumpAndSettle();
 
       // 3. Rola até a seção Contato para inspecionar cards e formulário
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Contato'));
+      await tester.tap(find.widgetWithText(TextButton, 'Contato'));
       await tester.pumpAndSettle();
 
       // Telefone e horário de atendimento removidos
       expect(find.text('Telefone'), findsNothing);
       expect(find.text('(11) 0000-0000'), findsNothing);
-      expect(find.text('Atendimento'), findsNothing);
       expect(find.text('Segunda a sexta: 9h às 18h'), findsNothing);
       expect(find.text('São Paulo — SP, Brasil'), findsNothing);
 
-      // E-mail e novo endereço em Santos presentes
+      // E-mail e novo endereço em Santos presentes (seção Contato + Rodapé)
       expect(find.text('E-mail'), findsOneWidget);
-      expect(find.text('contato@licithub.com.br'), findsOneWidget);
+      expect(find.text('contato@licithub.com.br'), findsNWidgets(2));
       expect(find.text('Endereço'), findsOneWidget);
-      expect(find.text('Santos - SP, Brasil'), findsOneWidget);
+      expect(find.text('Santos - SP, Brasil'), findsNWidgets(2));
 
       // 4. Validação do formulário de contato (bloqueia envio vazio e aceita preenchido)
       final botaoEnviar = find.text('Enviar mensagem');
@@ -122,8 +123,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(LogoLicitHub), findsOneWidget);
-      expect(find.text('LICITAÇÕES'), findsOneWidget);
+      expect(find.byType(LogoLicitHub), findsNWidgets(2));
+      expect(find.text('LICITAÇÕES'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     },
   );
@@ -258,7 +259,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final tamanhoHomepage = tester.getSize(find.byType(LogoLicitHub));
+      final tamanhoHomepage = tester.getSize(find.byType(LogoLicitHub).first);
 
       await tester.pumpWidget(
         MaterialApp(

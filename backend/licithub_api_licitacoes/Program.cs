@@ -1,10 +1,11 @@
-using System.Security.Cryptography;
+using System.Security.Claims;
 using System.Text;
-using System.Text.Json;
-using licithub_api_empresas.Services;
-using Microsoft.AspNetCore.RateLimiting;
-using MySqlConnector;
 using System.Threading.RateLimiting;
+using licithub_api_empresas.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.Tokens;
+using MySqlConnector;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,11 +32,37 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddFixedWindowLimiter("padrao", limitador =>
     {
-        limitador.PermitLimit = 120;
+        limitador.PermitLimit = 240;
         limitador.Window = TimeSpan.FromMinutes(1);
         limitador.QueueLimit = 0;
     });
 });
+
+var jwtSection = builder.Configuration.GetSection("Jwt");
+var jwtKey = jwtSection["Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    throw new InvalidOperationException("Jwt:Key deve estar configurada com pelo menos 32 caracteres.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            ValidateIssuer = true,
+            ValidIssuer = jwtSection["Issuer"] ?? "licithub",
+            ValidateAudience = true,
+            ValidAudience = jwtSection["Audience"] ?? "licithub",
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+
+builder.Services.AddAuthorization();
 
 builder.Services.AddHttpClient<PncpService>(cliente =>
 {
@@ -51,58 +78,44 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SincronizacaoPncpS
 
 var app = builder.Build();
 
+try
+{
+    var repoInit = app.Services.GetRequiredService<EditalRepository>();
+    await repoInit.GarantirTabelaDocumentosAsync();
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Não foi possível verificar tb_documentos_empresa na inicialização.");
+}
+
 if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 
 app.UseCors("Frontend");
 app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "LicitHub_ChaveSecreta_Producao_2026_TCC_99!";
-
-(long idUsuario, long idEmpresa)? ExtrairSessao(HttpRequest request)
+static (long idUsuario, long idEmpresa)? ExtrairSessao(ClaimsPrincipal user)
 {
-    var auth = request.Headers.Authorization.ToString();
-    if (string.IsNullOrWhiteSpace(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+    if (user.Identity?.IsAuthenticated != true)
         return null;
 
-    var token = auth["Bearer ".Length..].Trim();
-    var partes = token.Split('.');
-    if (partes.Length != 3)
+    var sub = user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier);
+    if (!long.TryParse(sub, out var idUsuario) || idUsuario <= 0)
         return null;
 
-    try
-    {
-        var payloadAssinado = Encoding.UTF8.GetBytes($"{partes[0]}.{partes[1]}");
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(jwtKey));
-        var assinaturaCalculada = Base64UrlEncode(hmac.ComputeHash(payloadAssinado));
-        if (assinaturaCalculada != partes[2])
-            return null;
+    var empClaim = user.FindFirstValue("id_empresa");
+    long.TryParse(empClaim, out var idEmpresa);
 
-        var jsonBytes = Base64UrlDecode(partes[1]);
-        using var doc = JsonDocument.Parse(jsonBytes);
-        var root = doc.RootElement;
-
-        long idUsuario = 0;
-        if (root.TryGetProperty("sub", out var subEl) && long.TryParse(subEl.GetString(), out var u))
-            idUsuario = u;
-
-        long idEmpresa = 0;
-        if (root.TryGetProperty("id_empresa", out var empEl) && long.TryParse(empEl.GetString(), out var e))
-            idEmpresa = e;
-
-        return idUsuario > 0 ? (idUsuario, idEmpresa) : null;
-    }
-    catch
-    {
-        return null;
-    }
+    return (idUsuario, idEmpresa);
 }
 
-app.MapGet("/api/dashboard", async (HttpRequest req, EditalRepository repository, ILogger<Program> logger) =>
+app.MapGet("/api/dashboard", async (ClaimsPrincipal user, EditalRepository repository, ILogger<Program> logger) =>
 {
     try
     {
-        var sessao = ExtrairSessao(req);
+        var sessao = ExtrairSessao(user);
         var dashboard = await repository.ObterDashboardCompletoAsync(sessao?.idEmpresa);
         return Results.Ok(dashboard);
     }
@@ -116,7 +129,9 @@ app.MapGet("/api/dashboard", async (HttpRequest req, EditalRepository repository
 app.MapPost("/api/sincronizar", async (SincronizacaoPncpService syncService, CancellationToken ct) =>
 {
     var resultado = await syncService.SincronizarAgoraAsync(ct);
-    return resultado.Sucesso ? Results.Ok(resultado) : Results.Problem(title: "Falha na sincronização PNCP", detail: resultado.Mensagem, statusCode: 502);
+    return resultado.Sucesso
+        ? Results.Ok(resultado)
+        : Results.Problem(title: "Falha na sincronização PNCP", detail: resultado.Mensagem, statusCode: 502);
 }).RequireRateLimiting("padrao");
 
 app.MapGet("/api/licitacoes", async (
@@ -142,12 +157,14 @@ app.MapGet("/api/licitacoes/{id:long}", async (
     CancellationToken ct) =>
 {
     var detalhe = await repository.ObterLicitacaoDetalheAsync(id, pncpService, ct);
-    return detalhe is null ? Results.NotFound(new { mensagem = "Licitação não encontrada." }) : Results.Ok(detalhe);
+    return detalhe is null
+        ? Results.NotFound(new { mensagem = "Licitação não encontrada." })
+        : Results.Ok(detalhe);
 }).RequireRateLimiting("padrao");
 
-app.MapGet("/api/acompanhamentos", async (HttpRequest req, EditalRepository repository) =>
+app.MapGet("/api/acompanhamentos", async (ClaimsPrincipal user, EditalRepository repository) =>
 {
-    var sessao = ExtrairSessao(req);
+    var sessao = ExtrairSessao(user);
     if (sessao is null || sessao.Value.idEmpresa <= 0)
         return Results.Unauthorized();
 
@@ -156,11 +173,11 @@ app.MapGet("/api/acompanhamentos", async (HttpRequest req, EditalRepository repo
 }).RequireRateLimiting("padrao");
 
 app.MapPost("/api/acompanhamentos", async (
-    HttpRequest req,
+    ClaimsPrincipal user,
     AdicionarAcompanhamentoRequest body,
     EditalRepository repository) =>
 {
-    var sessao = ExtrairSessao(req);
+    var sessao = ExtrairSessao(user);
     if (sessao is null || sessao.Value.idEmpresa <= 0)
         return Results.Unauthorized();
 
@@ -171,11 +188,11 @@ app.MapPost("/api/acompanhamentos", async (
 
 app.MapPatch("/api/acompanhamentos/{id:long}/status", async (
     long id,
-    HttpRequest req,
+    ClaimsPrincipal user,
     AtualizarStatusAcompanhamentoRequest body,
     EditalRepository repository) =>
 {
-    var sessao = ExtrairSessao(req);
+    var sessao = ExtrairSessao(user);
     if (sessao is null || sessao.Value.idEmpresa <= 0)
         return Results.Unauthorized();
 
@@ -184,21 +201,117 @@ app.MapPatch("/api/acompanhamentos/{id:long}/status", async (
     return ok ? Results.NoContent() : Results.NotFound();
 }).RequireRateLimiting("padrao");
 
-app.Run();
-
-static string Base64UrlEncode(byte[] input)
-    => Convert.ToBase64String(input).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-static byte[] Base64UrlDecode(string input)
+app.MapDelete("/api/acompanhamentos/{id:long}", async (
+    long id,
+    ClaimsPrincipal user,
+    EditalRepository repository) =>
 {
-    var base64 = input.Replace('-', '+').Replace('_', '/');
-    switch (base64.Length % 4)
-    {
-        case 2: base64 += "=="; break;
-        case 3: base64 += "="; break;
-    }
-    return Convert.FromBase64String(base64);
-}
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var ok = await repository.ExcluirAcompanhamentoAsync(sessao.Value.idEmpresa, id);
+    return ok ? Results.NoContent() : Results.NotFound();
+}).RequireRateLimiting("padrao");
+
+app.MapGet("/api/documentos", async (ClaimsPrincipal user, EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var lista = await repository.ListarDocumentosEmpresaAsync(sessao.Value.idEmpresa);
+    return Results.Ok(lista);
+}).RequireRateLimiting("padrao");
+
+app.MapPost("/api/documentos", async (
+    ClaimsPrincipal user,
+    SalvarDocumentoRequest body,
+    EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var salvo = await repository.SalvarDocumentoEmpresaAsync(
+        sessao.Value.idEmpresa,
+        sessao.Value.idUsuario,
+        body.Titulo,
+        body.NomeArquivo,
+        body.Extensao ?? "pdf",
+        body.TamanhoBytes,
+        body.DataValidade,
+        body.ConteudoBase64);
+    return Results.Ok(salvo);
+}).RequireRateLimiting("padrao");
+
+app.MapDelete("/api/documentos/{id:long}", async (
+    long id,
+    ClaimsPrincipal user,
+    EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var ok = await repository.ExcluirDocumentoEmpresaAsync(sessao.Value.idEmpresa, id);
+    return ok ? Results.NoContent() : Results.NotFound();
+}).RequireRateLimiting("padrao");
+
+app.MapGet("/api/perfil-licitacoes", async (ClaimsPrincipal user, EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var perfil = await repository.ObterPerfilEmpresaAsync(sessao.Value.idEmpresa);
+    return perfil is null ? Results.NoContent() : Results.Ok(perfil);
+}).RequireRateLimiting("padrao");
+
+app.MapPut("/api/perfil-licitacoes", async (
+    ClaimsPrincipal user,
+    PerfilLicitacoesDto body,
+    EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    await repository.SalvarPerfilEmpresaAsync(sessao.Value.idEmpresa, body);
+    return Results.NoContent();
+}).RequireRateLimiting("padrao");
+
+app.MapGet("/api/alertas-config", async (ClaimsPrincipal user, EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    var alertas = await repository.ObterAlertasEmpresaAsync(sessao.Value.idEmpresa);
+    return alertas is null ? Results.NoContent() : Results.Ok(alertas);
+}).RequireRateLimiting("padrao");
+
+app.MapPut("/api/alertas-config", async (
+    ClaimsPrincipal user,
+    AlertasConfigDto body,
+    EditalRepository repository) =>
+{
+    var sessao = ExtrairSessao(user);
+    if (sessao is null || sessao.Value.idEmpresa <= 0)
+        return Results.Unauthorized();
+
+    await repository.SalvarAlertasEmpresaAsync(sessao.Value.idEmpresa, body);
+    return Results.NoContent();
+}).RequireRateLimiting("padrao");
+
+app.Run();
 
 public record AdicionarAcompanhamentoRequest(long IdLicitacao, string? Anotacoes);
 public record AtualizarStatusAcompanhamentoRequest(string Status, string? Observacao);
+public record SalvarDocumentoRequest(
+    string Titulo,
+    string NomeArquivo,
+    string? Extensao,
+    int TamanhoBytes,
+    DateTime? DataValidade,
+    string ConteudoBase64);

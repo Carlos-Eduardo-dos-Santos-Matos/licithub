@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
+import '../../servicos/servico_recomendacao.dart';
 import 'modais_conta.dart';
 
 class TelaRecomendacoes extends StatefulWidget {
@@ -18,23 +19,11 @@ class TelaRecomendacoes extends StatefulWidget {
   State<TelaRecomendacoes> createState() => _TelaRecomendacoesState();
 }
 
-class _EditalRecomendado {
-  final Edital edital;
-  final int score;
-  final List<String> motivos;
-
-  const _EditalRecomendado({
-    required this.edital,
-    required this.score,
-    required this.motivos,
-  });
-}
-
 class _TelaRecomendacoesState extends State<TelaRecomendacoes> {
   bool _carregando = true;
   String? _erro;
   Map<String, dynamic> _perfil = {};
-  List<_EditalRecomendado> _recomendados = [];
+  List<EditalRecomendado> _recomendados = [];
 
   @override
   void initState() {
@@ -50,74 +39,15 @@ class _TelaRecomendacoesState extends State<TelaRecomendacoes> {
     try {
       final resultados = await Future.wait([
         PreferenciasConta.carregarPerfilLicitacoes(),
-        buscarLicitacoes(),
+        buscarLicitacoes(tamanhoPagina: 100),
       ]);
 
       final perfil = resultados[0] as Map<String, dynamic>;
       final editais = resultados[1] as List<Edital>;
-
-      final ufs = ((perfil['ufs'] as List<dynamic>?) ?? [])
-          .map((e) => e.toString().toUpperCase())
-          .toSet();
-      final modalidades = ((perfil['modalidades'] as List<dynamic>?) ?? [])
-          .map((e) => e.toString().toLowerCase())
-          .toList();
-      final palavras = (perfil['palavrasChave']?.toString() ?? '')
-          .split(',')
-          .map((e) => e.trim().toLowerCase())
-          .where((e) => e.length >= 2)
-          .toList();
-      final faixa = (perfil['faixaValor']?.toString() ?? 'QUALQUER');
-
-      final lista = editais.map((edital) {
-        int pontos = 42;
-        final motivos = <String>[];
-
-        if (ufs.contains(edital.uf.toUpperCase())) {
-          pontos += 26;
-          motivos.add('UF ${edital.uf}');
-        }
-
-        final textoBusca =
-            '${edital.objeto} ${edital.orgao} ${edital.titulo}'.toLowerCase();
-        int palavrasMatch = 0;
-        for (final p in palavras) {
-          if (textoBusca.contains(p)) {
-            palavrasMatch++;
-          }
-        }
-        if (palavrasMatch > 0) {
-          pontos += (palavrasMatch * 12).clamp(12, 24);
-          motivos.add('Segmento compatível');
-        }
-
-        final tituloLower = edital.titulo.toLowerCase();
-        if (modalidades.any((m) => tituloLower.contains(m))) {
-          pontos += 12;
-          motivos.add('Modalidade');
-        }
-
-        final v = edital.valorEstimado;
-        final faixaOk = faixa == 'QUALQUER' ||
-            (faixa == 'ATE_100K' && v > 0 && v <= 100000) ||
-            (faixa == 'ACIMA_100K' && v >= 100000) ||
-            (faixa == 'ACIMA_500K' && v >= 500000);
-        if (faixaOk && v > 0) {
-          pontos += 8;
-          motivos.add('Faixa de valor');
-        }
-
-        if (motivos.isEmpty) {
-          motivos.add('Oportunidade PNCP');
-        }
-
-        return _EditalRecomendado(
-          edital: edital,
-          score: pontos.clamp(38, 98),
-          motivos: motivos,
-        );
-      }).toList()
-        ..sort((a, b) => b.score.compareTo(a.score));
+      final lista = ServicoRecomendacao.ranquear(
+        editais: editais,
+        perfil: perfil,
+      );
 
       if (!mounted) return;
       setState(() {

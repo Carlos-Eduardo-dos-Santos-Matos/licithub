@@ -3,6 +3,7 @@ import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
 import '../../servicos/formatadores.dart';
+import '../../servicos/servico_recomendacao.dart';
 import 'modais_conta.dart';
 
 typedef DashboardPage = TelaDashboard;
@@ -30,12 +31,14 @@ class TelaDashboard extends StatefulWidget {
   final ValueChanged<String>? aoSelecionarUf;
   final ValueChanged<Edital>? aoSelecionarEdital;
   final ValueChanged<int>? aoIrParaAba;
+  final int recarregarNonce;
 
   const TelaDashboard({
     super.key,
     this.aoSelecionarUf,
     this.aoSelecionarEdital,
     this.aoIrParaAba,
+    this.recarregarNonce = 0,
   });
 
   @override
@@ -44,13 +47,22 @@ class TelaDashboard extends StatefulWidget {
 
 class _TelaDashboardState extends State<TelaDashboard> {
   late Future<_DashboardSnapshot> _dadosFuture;
-  bool _sincronizando = false;
   String? _ufHover;
 
   @override
   void initState() {
     super.initState();
     _dadosFuture = _carregarTudo();
+  }
+
+  @override
+  void didUpdateWidget(covariant TelaDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.recarregarNonce != oldWidget.recarregarNonce) {
+      setState(() {
+        _dadosFuture = _carregarTudo();
+      });
+    }
   }
 
   Future<_DashboardSnapshot> _carregarTudo() async {
@@ -110,45 +122,14 @@ class _TelaDashboardState extends State<TelaDashboard> {
     final destaques = <({Edital edital, int score})>[];
     try {
       final perfil = await PreferenciasConta.carregarPerfilLicitacoes();
-      final editais = await buscarLicitacoes();
-
-      final ufs = ((perfil['ufs'] as List<dynamic>?) ?? [])
-          .map((e) => e.toString().toUpperCase())
-          .toSet();
-      final modalidades = ((perfil['modalidades'] as List<dynamic>?) ?? [])
-          .map((e) => e.toString().toLowerCase())
-          .toList();
-      final palavras = (perfil['palavrasChave']?.toString() ?? '')
-          .split(',')
-          .map((e) => e.trim().toLowerCase())
-          .where((e) => e.length >= 2)
-          .toList();
-      final faixa = perfil['faixaValor']?.toString() ?? 'QUALQUER';
-
-      for (final edital in editais) {
-        int pts = 42;
-        if (ufs.contains(edital.uf.toUpperCase())) pts += 26;
-        final txt =
-            '${edital.objeto} ${edital.orgao} ${edital.titulo}'.toLowerCase();
-        int matches = 0;
-        for (final p in palavras) {
-          if (txt.contains(p)) matches++;
-        }
-        if (matches > 0) pts += (matches * 12).clamp(12, 24);
-        if (modalidades.any((m) => edital.titulo.toLowerCase().contains(m))) {
-          pts += 12;
-        }
-        final v = edital.valorEstimado;
-        if (v > 0 &&
-            (faixa == 'QUALQUER' ||
-                (faixa == 'ATE_100K' && v <= 100000) ||
-                (faixa == 'ACIMA_100K' && v >= 100000) ||
-                (faixa == 'ACIMA_500K' && v >= 500000))) {
-          pts += 8;
-        }
-        destaques.add((edital: edital, score: pts.clamp(38, 98)));
+      final editais = await buscarLicitacoes(tamanhoPagina: 100);
+      final ranqueados = ServicoRecomendacao.ranquear(
+        editais: editais,
+        perfil: perfil,
+      );
+      for (final r in ranqueados.take(3)) {
+        destaques.add((edital: r.edital, score: r.score));
       }
-      destaques.sort((a, b) => b.score.compareTo(a.score));
     } catch (_) {}
 
     return _DashboardSnapshot(
@@ -159,35 +140,6 @@ class _TelaDashboardState extends State<TelaDashboard> {
       destaquesPerfil: destaques.take(3).toList(),
       proximosPrazos: prazos.take(4).toList(),
     );
-  }
-
-  Future<void> _executarSyncManual() async {
-    setState(() => _sincronizando = true);
-    try {
-      final res = await sincronizarPncpAgora();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            res['mensagem']?.toString() ?? 'Sincronização concluída.',
-          ),
-          backgroundColor: const Color(0xFF059669),
-        ),
-      );
-      setState(() {
-        _dadosFuture = _carregarTudo();
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _sincronizando = false);
-    }
   }
 
   String _formatarDataCurta(DateTime d) {
@@ -261,8 +213,6 @@ class _TelaDashboardState extends State<TelaDashboard> {
             final licitacoesAtivas =
                 dados['licitacoesAtivas']?.toString() ?? '0';
             final disputasGanhas = formatarMoeda(dados['disputasGanhas']);
-            final mensagemAlerta =
-                dados['alerta']?.toString() ?? 'Base sincronizada com o PNCP.';
             final volumePorUf =
                 (dados['volumePorUf'] as List<dynamic>?) ?? [];
             final ultimas =
@@ -282,9 +232,9 @@ class _TelaDashboardState extends State<TelaDashboard> {
             final kpis = [
               _buildKpiCard(
                 c,
-                titulo: 'Licitações Ativas (PNCP)',
+                titulo: 'Editais Ativos',
                 valor: licitacoesAtivas,
-                subtitulo: 'Ver editais disponíveis',
+                subtitulo: 'Ver oportunidades disponíveis',
                 icone: Icons.gavel_rounded,
                 onTap: () => widget.aoIrParaAba?.call(2),
               ),
@@ -363,7 +313,7 @@ class _TelaDashboardState extends State<TelaDashboard> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Visão geral das licitações do PNCP, funil de disputas e certidões da empresa.',
+                              'Visão geral das oportunidades, funil de disputas e certidões da empresa.',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 color: c.textoSecundario,
@@ -371,104 +321,30 @@ class _TelaDashboardState extends State<TelaDashboard> {
                             ),
                           ],
                         ),
-                        ElevatedButton.icon(
-                          onPressed:
-                              _sincronizando ? null : _executarSyncManual,
-                          icon: _sincronizando
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.sync_rounded, size: 18),
-                          label: Text(
-                            _sincronizando
-                                ? 'Sincronizando PNCP...'
-                                : 'Sincronizar PNCP',
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF004CA3),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // 2. Banner institucional refinado da última sincronização PNCP
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.destaqueFundo,
-                      border: Border.all(
-                        color: c.destaque.withValues(alpha: 0.28),
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF004CA3),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'PNCP',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            mensagemAlerta,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: c.texto,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        if (!isCompact && widget.aoIrParaAba != null) ...[
-                          const SizedBox(width: 12),
-                          TextButton(
+                        if (widget.aoIrParaAba != null)
+                          ElevatedButton.icon(
                             onPressed: () => widget.aoIrParaAba!.call(2),
-                            child: const Text(
-                              'Explorar editais',
-                              style: TextStyle(fontWeight: FontWeight.w600),
+                            icon: const Icon(Icons.search_rounded, size: 18),
+                            label: const Text('Explorar Editais'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF004CA3),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ),
                   const SizedBox(height: 24),
 
-                  // 3. Grade de 4 KPIs clicáveis
+                  // 2. Grade de 4 KPIs clicáveis
                   if (kpisEmQuatro)
                     Row(
                       children: [

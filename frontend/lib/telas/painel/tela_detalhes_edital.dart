@@ -66,6 +66,187 @@ class _TelaDetalhesEditalState extends State<TelaDetalhesEdital> {
     );
   }
 
+  String _explicarModalidade(String titulo) {
+    final lower = titulo.toLowerCase();
+    if (lower.contains('dispensa')) {
+      return 'Contratação direta simplificada (Lei 14.133/2021), mais ágil e comum para ME/EPP.';
+    }
+    if (lower.contains('pregão') || lower.contains('pregao')) {
+      return 'Disputa eletrônica por menor preço com etapa de lances em tempo real.';
+    }
+    if (lower.contains('concorrência') || lower.contains('concorrencia')) {
+      return 'Licitação ampla voltada a serviços complexos, obras ou contratos de maior porte.';
+    }
+    return 'Processo regido pela Nova Lei de Licitações (Lei 14.133/2021).';
+  }
+
+  String _analisarPorteValor(double valor) {
+    if (valor <= 0) {
+      return 'Valor estimado sigiloso ou não divulgado — confira o termo de referência no portal do PNCP.';
+    }
+    if (valor <= 80000) {
+      return 'Porte acessível (até R\$ 80 mil) — alta aderência para Microempresas (ME) e EPPs.';
+    }
+    if (valor <= 500000) {
+      return 'Contrato de porte intermediário — verifique atestados técnicos e certidões antes de enviar proposta.';
+    }
+    return 'Contrato de grande porte (acima de R\$ 500 mil) — recomenda-se análise prévia de garantias e balanço patrimonial.';
+  }
+
+  String _formatarPrazo(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return 'Não informado pelo PNCP (consulte o edital oficial)';
+    }
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt == null) return raw.trim();
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    return '$d/$m/${dt.year}';
+  }
+
+  Widget _buildResumoInteligente(CoresPainel c, Edital edital) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.destaqueFundo,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.destaque.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, size: 19, color: c.destaque),
+              const SizedBox(width: 8),
+              Text(
+                'Resumo Inteligente (Sem Juridiquês)',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: c.texto,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _itemResumo(
+            c,
+            Icons.gavel_rounded,
+            'Como funciona esta disputa',
+            _explicarModalidade(edital.titulo),
+          ),
+          const SizedBox(height: 10),
+          _itemResumo(
+            c,
+            Icons.payments_outlined,
+            'Leitura do valor estimado',
+            _analisarPorteValor(edital.valorEstimado),
+          ),
+          const SizedBox(height: 10),
+          _itemResumo(
+            c,
+            Icons.event_outlined,
+            'Encerramento de propostas',
+            _formatarPrazo(edital.dataEncerramento),
+          ),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: c.destaque.withValues(alpha: 0.2)),
+          const SizedBox(height: 12),
+          Text(
+            'Checklist rápido de preparação:',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: c.texto,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _badgeChecklist(c, 'CND Federal, FGTS e Trabalhista'),
+              _badgeChecklist(c, 'Contrato Social e CNPJ ativos'),
+              _badgeChecklist(
+                c,
+                edital.itens.isNotEmpty
+                    ? 'Cotar ${edital.itens.length} item(ns) licitado(s)'
+                    : 'Revisar termo de referência',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _itemResumo(
+    CoresPainel c,
+    IconData icone,
+    String titulo,
+    String texto,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icone, size: 16, color: c.destaque),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: RichText(
+            text: TextSpan(
+              style: TextStyle(
+                fontFamily: TemaApp.fonteSemSerifa,
+                fontSize: 13.5,
+                color: c.textoSecundario,
+                height: 1.45,
+              ),
+              children: [
+                TextSpan(
+                  text: '$titulo: ',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: c.texto,
+                  ),
+                ),
+                TextSpan(text: texto),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _badgeChecklist(CoresPainel c, String texto) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.superficie,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: c.borda),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.check_circle_outline_rounded, size: 14, color: c.sucesso),
+          const SizedBox(width: 6),
+          Text(
+            texto,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: c.texto,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = CoresPainel.of(context);
@@ -156,6 +337,8 @@ class _TelaDetalhesEditalState extends State<TelaDetalhesEdital> {
                                   color: c.sucesso,
                                 ),
                               ),
+                              const SizedBox(height: 22),
+                              _buildResumoInteligente(c, edital),
                               const SizedBox(height: 20),
                               if (edital.linkOrigem != null &&
                                   edital.linkOrigem!.isNotEmpty)

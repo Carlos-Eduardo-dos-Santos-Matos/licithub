@@ -82,6 +82,7 @@ class SessaoUsuario {
   }
 
   static Future<void> limpar() async {
+    invalidarCachesPainel();
     accessToken = null;
     refreshToken = null;
     nomeUsuario = 'Usuário LicitHub';
@@ -356,25 +357,138 @@ Future<void> registrarEAcessar({
   await autenticarUsuario(email: emailNorm, senha: senha);
 }
 
-FutureRegistro buscarDadosDashboard() async {
-  final response = await http.get(
-    Uri.parse('$apiLicitacoesUrl/api/dashboard'),
-    headers: SessaoUsuario.headersAutenticados,
-  );
+// ============================================================================
+// CACHE DE CURTA DURAÇÃO (TTL 15s) + RENOVAÇÃO AUTOMÁTICA DE REFRESH TOKEN
+// ============================================================================
 
-  if (response.statusCode != 200) {
-    throw Exception(
-      'Falha ao carregar o dashboard (HTTP ${response.statusCode})',
-    );
+const Duration _ttlCachePainel = Duration(seconds: 15);
+
+class _EntradaCache<T> {
+  final T valor;
+  final DateTime expiraEm;
+  _EntradaCache(this.valor, this.expiraEm);
+  bool get valido => DateTime.now().isBefore(expiraEm);
+}
+
+_EntradaCache<RegistroJson>? _cacheDashboard;
+FutureRegistro? _inflightDashboard;
+
+final Map<String, _EntradaCache<List<Edital>>> _cacheLicitacoes = {};
+final Map<String, FutureListaEditais> _inflightLicitacoes = {};
+
+_EntradaCache<ListaRegistros>? _cacheFunil;
+FutureListaRegistros? _inflightFunil;
+
+_EntradaCache<List<DocumentoEmpresa>>? _cacheDocs;
+FutureListaDocs? _inflightDocs;
+
+Future<bool>? _inflightRefresh;
+
+void invalidarCachesPainel() {
+  _cacheDashboard = null;
+  _inflightDashboard = null;
+  _cacheLicitacoes.clear();
+  _inflightLicitacoes.clear();
+  _cacheFunil = null;
+  _inflightFunil = null;
+  _cacheDocs = null;
+  _inflightDocs = null;
+}
+
+Future<bool> _tentarRenovarAccessToken() {
+  if (_inflightRefresh != null) return _inflightRefresh!;
+
+  final refresh = SessaoUsuario.refreshToken;
+  if (refresh == null ||
+      refresh.isEmpty ||
+      refresh.startsWith('local_refresh_')) {
+    return Future.value(false);
   }
 
-  return jsonDecode(response.body) as RegistroJson;
+  final futuro = () async {
+    try {
+      final resp = await http.post(
+        Uri.parse('$apiUsuariosUrl/api/auth/refresh'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'refreshToken': refresh}),
+      );
+      if (resp.statusCode == 200) {
+        final tokens = jsonDecode(resp.body) as RegistroJson;
+        final novoAccess = tokens['accessToken']?.toString();
+        final novoRefresh = tokens['refreshToken']?.toString();
+        if (novoAccess != null && novoAccess.isNotEmpty) {
+          SessaoUsuario.accessToken = novoAccess;
+          if (novoRefresh != null && novoRefresh.isNotEmpty) {
+            SessaoUsuario.refreshToken = novoRefresh;
+          }
+          await SessaoUsuario.salvarSessao();
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }();
+
+  _inflightRefresh = futuro;
+  futuro.whenComplete(() => _inflightRefresh = null);
+  return futuro;
+}
+
+Future<http.Response> _requisicaoAutenticada(
+  Future<http.Response> Function(Map<String, String> headers) enviar,
+) async {
+  var resp = await enviar(SessaoUsuario.headersAutenticados);
+  if (resp.statusCode == 401 &&
+      SessaoUsuario.refreshToken != null &&
+      SessaoUsuario.refreshToken!.isNotEmpty) {
+    final renovado = await _tentarRenovarAccessToken();
+    if (renovado) {
+      resp = await enviar(SessaoUsuario.headersAutenticados);
+    }
+  }
+  return resp;
+}
+
+FutureRegistro buscarDadosDashboard({bool forcarAtualizacao = false}) {
+  if (!forcarAtualizacao &&
+      _cacheDashboard != null &&
+      _cacheDashboard!.valido) {
+    return Future.value(_cacheDashboard!.valor);
+  }
+  if (!forcarAtualizacao && _inflightDashboard != null) {
+    return _inflightDashboard!;
+  }
+
+  final futuro = () async {
+    final response = await _requisicaoAutenticada(
+      (headers) => http.get(
+        Uri.parse('$apiLicitacoesUrl/api/dashboard'),
+        headers: headers,
+      ),
+    );
+
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Falha ao carregar o dashboard (HTTP ${response.statusCode})',
+      );
+    }
+
+    final dados = jsonDecode(response.body) as RegistroJson;
+    _cacheDashboard = _EntradaCache(dados, DateTime.now().add(_ttlCachePainel));
+    return dados;
+  }();
+
+  _inflightDashboard = futuro;
+  futuro.whenComplete(() => _inflightDashboard = null);
+  return futuro;
 }
 
 FutureRegistro sincronizarPncpAgora() async {
-  final response = await http.post(
-    Uri.parse('$apiLicitacoesUrl/api/sincronizar'),
-    headers: SessaoUsuario.headersAutenticados,
+  final response = await _requisicaoAutenticada(
+    (headers) => http.post(
+      Uri.parse('$apiLicitacoesUrl/api/sincronizar'),
+      headers: headers,
+    ),
   );
 
   if (response.statusCode != 200) {
@@ -385,6 +499,7 @@ FutureRegistro sincronizarPncpAgora() async {
     throw Exception(erro);
   }
 
+  invalidarCachesPainel();
   return jsonDecode(response.body) as RegistroJson;
 }
 
@@ -395,10 +510,11 @@ FutureListaEditais buscarLicitacoes({
   String? modalidade,
   String? situacao,
   int pagina = 1,
-}) async {
+  int tamanhoPagina = 50,
+}) {
   final params = <String, String>{
     'pagina': '$pagina',
-    'tamanhoPagina': '25',
+    'tamanhoPagina': '$tamanhoPagina',
     if (termo != null && termo.trim().isNotEmpty) 'q': termo.trim(),
     if (uf != null && uf.trim().isNotEmpty) 'uf': uf.trim(),
     if (valorMinimo != null && valorMinimo > 0) 'valorMin': '$valorMinimo',
@@ -411,35 +527,57 @@ FutureListaEditais buscarLicitacoes({
   final uri = Uri.parse(
     '$apiLicitacoesUrl/api/licitacoes',
   ).replace(queryParameters: params);
+  final chave = uri.toString();
 
-  final response = await http.get(
-    uri,
-    headers: SessaoUsuario.headersAutenticados,
-  );
-
-  if (response.statusCode != 200) {
-    throw Exception(
-      'Erro ao buscar licitações (HTTP ${response.statusCode})',
-    );
+  final emCache = _cacheLicitacoes[chave];
+  if (emCache != null && emCache.valido) {
+    return Future.value(emCache.valor);
+  }
+  final emVoo = _inflightLicitacoes[chave];
+  if (emVoo != null) {
+    return emVoo;
   }
 
-  final body = jsonDecode(response.body) as RegistroJson;
-  final lista = (body['itens'] as List<dynamic>?) ?? [];
+  final futuro = () async {
+    final response = await _requisicaoAutenticada(
+      (headers) => http.get(uri, headers: headers),
+    );
 
-  return lista
-      .map(
-        (item) => Edital.fromJson(
-          item as RegistroJson,
-          formatarMoeda,
-        ),
-      )
-      .toList();
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Erro ao buscar licitações (HTTP ${response.statusCode})',
+      );
+    }
+
+    final body = jsonDecode(response.body) as RegistroJson;
+    final lista = (body['itens'] as List<dynamic>?) ?? [];
+
+    final editais = lista
+        .map(
+          (item) => Edital.fromJson(
+            item as RegistroJson,
+            formatarMoeda,
+          ),
+        )
+        .toList();
+    _cacheLicitacoes[chave] = _EntradaCache(
+      editais,
+      DateTime.now().add(_ttlCachePainel),
+    );
+    return editais;
+  }();
+
+  _inflightLicitacoes[chave] = futuro;
+  futuro.whenComplete(() => _inflightLicitacoes.remove(chave));
+  return futuro;
 }
 
 Future<Edital> buscarDetalhesEdital(Edital base) async {
-  final response = await http.get(
-    Uri.parse('$apiLicitacoesUrl/api/licitacoes/${base.id}'),
-    headers: SessaoUsuario.headersAutenticados,
+  final response = await _requisicaoAutenticada(
+    (headers) => http.get(
+      Uri.parse('$apiLicitacoesUrl/api/licitacoes/${base.id}'),
+      headers: headers,
+    ),
   );
 
   if (response.statusCode != 200) {
@@ -471,13 +609,15 @@ Future<void> adicionarEditalAoFunil(
   int idLicitacao, {
   String? anotacoes,
 }) async {
-  final response = await http.post(
-    Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
-    headers: SessaoUsuario.headersAutenticados,
-    body: jsonEncode({
-      'idLicitacao': idLicitacao,
-      'anotacoes': anotacoes,
-    }),
+  final response = await _requisicaoAutenticada(
+    (headers) => http.post(
+      Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
+      headers: headers,
+      body: jsonEncode({
+        'idLicitacao': idLicitacao,
+        'anotacoes': anotacoes,
+      }),
+    ),
   );
 
   if (response.statusCode == 401) {
@@ -491,52 +631,81 @@ Future<void> adicionarEditalAoFunil(
       'Falha ao salvar edital no funil (HTTP ${response.statusCode})',
     );
   }
+
+  _cacheFunil = null;
+  _cacheDashboard = null;
 }
 
-FutureListaRegistros listarAcompanhamentosFunil() async {
-  final response = await http.get(
-    Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
-    headers: SessaoUsuario.headersAutenticados,
-  );
-
-  if (response.statusCode == 401) {
-    throw Exception(
-      'Sessão não autenticada. Entre com sua conta para carregar o funil.',
-    );
+FutureListaRegistros listarAcompanhamentosFunil({
+  bool forcarAtualizacao = false,
+}) {
+  if (!forcarAtualizacao && _cacheFunil != null && _cacheFunil!.valido) {
+    return Future.value(_cacheFunil!.valor);
+  }
+  if (!forcarAtualizacao && _inflightFunil != null) {
+    return _inflightFunil!;
   }
 
-  if (response.statusCode != 200) {
-    throw Exception(
-      'Erro ao carregar o funil (HTTP ${response.statusCode})',
+  final futuro = () async {
+    final response = await _requisicaoAutenticada(
+      (headers) => http.get(
+        Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
+        headers: headers,
+      ),
     );
-  }
 
-  final lista = (jsonDecode(response.body) as List<dynamic>)
-      .cast<RegistroJson>();
-
-  final prefs = await SharedPreferences.getInstance();
-  final excluidos = prefs.getStringList('licithub_funil_excluidos') ?? [];
-  final overridesRaw = prefs.getString('licithub_funil_overrides');
-  final overrides = overridesRaw != null
-      ? RegistroJson.from(jsonDecode(overridesRaw) as Map)
-      : <String, dynamic>{};
-
-  return lista.where((item) {
-    final id = (item['id'] ?? item['idAcompanhamento'] ?? '').toString();
-    return !excluidos.contains(id);
-  }).map((item) {
-    final id = (item['id'] ?? item['idAcompanhamento'] ?? '').toString();
-    if (overrides.containsKey(id)) {
-      return {...item, 'status': overrides[id]};
+    if (response.statusCode == 401) {
+      throw Exception(
+        'Sessão não autenticada. Entre com sua conta para carregar o funil.',
+      );
     }
-    return item;
-  }).toList();
+
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Erro ao carregar o funil (HTTP ${response.statusCode})',
+      );
+    }
+
+    final lista = (jsonDecode(response.body) as List<dynamic>)
+        .cast<RegistroJson>();
+
+    final prefs = await SharedPreferences.getInstance();
+    final excluidos = prefs.getStringList('licithub_funil_excluidos') ?? [];
+    final overridesRaw = prefs.getString('licithub_funil_overrides');
+    final overrides = overridesRaw != null
+        ? RegistroJson.from(jsonDecode(overridesRaw) as Map)
+        : <String, dynamic>{};
+
+    final filtrada = lista.where((item) {
+      final id = (item['id'] ?? item['idAcompanhamento'] ?? '').toString();
+      return !excluidos.contains(id);
+    }).map((item) {
+      final id = (item['id'] ?? item['idAcompanhamento'] ?? '').toString();
+      if (overrides.containsKey(id)) {
+        return {...item, 'status': overrides[id]};
+      }
+      return item;
+    }).toList();
+
+    _cacheFunil = _EntradaCache(
+      filtrada,
+      DateTime.now().add(_ttlCachePainel),
+    );
+    return filtrada;
+  }();
+
+  _inflightFunil = futuro;
+  futuro.whenComplete(() => _inflightFunil = null);
+  return futuro;
 }
 
 Future<void> moverCardFunil(
   int idAcompanhamento,
   String novoStatus,
 ) async {
+  _cacheFunil = null;
+  _cacheDashboard = null;
+
   final prefs = await SharedPreferences.getInstance();
   final overridesRaw = prefs.getString('licithub_funil_overrides');
   final overrides = overridesRaw != null
@@ -544,12 +713,14 @@ Future<void> moverCardFunil(
       : <String, dynamic>{};
 
   try {
-    final response = await http.patch(
-      Uri.parse(
-        '$apiLicitacoesUrl/api/acompanhamentos/$idAcompanhamento/status',
+    final response = await _requisicaoAutenticada(
+      (headers) => http.patch(
+        Uri.parse(
+          '$apiLicitacoesUrl/api/acompanhamentos/$idAcompanhamento/status',
+        ),
+        headers: headers,
+        body: jsonEncode({'status': novoStatus}),
       ),
-      headers: SessaoUsuario.headersAutenticados,
-      body: jsonEncode({'status': novoStatus}),
     );
 
     if (response.statusCode == 204 || response.statusCode == 200) {
@@ -564,11 +735,19 @@ Future<void> moverCardFunil(
 }
 
 Future<void> excluirCardFunil(int idAcompanhamento) async {
+  _cacheFunil = null;
+  _cacheDashboard = null;
+
   try {
-    await http.delete(
-      Uri.parse('$apiLicitacoesUrl/api/acompanhamentos/$idAcompanhamento'),
-      headers: SessaoUsuario.headersAutenticados,
+    final response = await _requisicaoAutenticada(
+      (headers) => http.delete(
+        Uri.parse('$apiLicitacoesUrl/api/acompanhamentos/$idAcompanhamento'),
+        headers: headers,
+      ),
     );
+    if (response.statusCode == 204 || response.statusCode == 200) {
+      return;
+    }
   } catch (_) {}
 
   final prefs = await SharedPreferences.getInstance();
@@ -628,20 +807,85 @@ class DocumentoEmpresa {
   }
 }
 
-FutureListaDocs listarDocumentosEmpresa() async {
-  final prefs = await SharedPreferences.getInstance();
-  final chave = 'licithub_docs_${SessaoUsuario.emailUsuario}';
-  final raw = prefs.getString(chave);
-  if (raw == null || raw.isEmpty) return [];
+FutureListaDocs listarDocumentosEmpresa({bool forcarAtualizacao = false}) {
+  if (!forcarAtualizacao && _cacheDocs != null && _cacheDocs!.valido) {
+    return Future.value(_cacheDocs!.valor);
+  }
+  if (!forcarAtualizacao && _inflightDocs != null) {
+    return _inflightDocs!;
+  }
 
-  final lista = jsonDecode(raw) as List<dynamic>;
-  return lista
-      .map((item) => DocumentoEmpresa.fromJson(item as RegistroJson))
-      .toList();
+  final futuro = () async {
+    final token = SessaoUsuario.accessToken;
+    if (token != null &&
+        token.isNotEmpty &&
+        !token.startsWith('local_token_')) {
+      try {
+        final resp = await _requisicaoAutenticada(
+          (headers) => http.get(
+            Uri.parse('$apiLicitacoesUrl/api/documentos'),
+            headers: headers,
+          ),
+        );
+        if (resp.statusCode == 200) {
+          final lista = (jsonDecode(resp.body) as List<dynamic>)
+              .map((item) => DocumentoEmpresa.fromJson(item as RegistroJson))
+              .toList();
+          _cacheDocs = _EntradaCache(
+            lista,
+            DateTime.now().add(_ttlCachePainel),
+          );
+          return lista;
+        }
+      } catch (_) {}
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final chave = 'licithub_docs_${SessaoUsuario.emailUsuario}';
+    final raw = prefs.getString(chave);
+    if (raw == null || raw.isEmpty) return <DocumentoEmpresa>[];
+
+    final lista = jsonDecode(raw) as List<dynamic>;
+    final docs = lista
+        .map((item) => DocumentoEmpresa.fromJson(item as RegistroJson))
+        .toList();
+    _cacheDocs = _EntradaCache(docs, DateTime.now().add(_ttlCachePainel));
+    return docs;
+  }();
+
+  _inflightDocs = futuro;
+  futuro.whenComplete(() => _inflightDocs = null);
+  return futuro;
 }
 
 Future<void> salvarDocumentoEmpresa(DocumentoEmpresa doc) async {
-  final atuais = await listarDocumentosEmpresa();
+  _cacheDocs = null;
+  _cacheDashboard = null;
+
+  final token = SessaoUsuario.accessToken;
+  if (token != null && token.isNotEmpty && !token.startsWith('local_token_')) {
+    try {
+      final resp = await _requisicaoAutenticada(
+        (headers) => http.post(
+          Uri.parse('$apiLicitacoesUrl/api/documentos'),
+          headers: headers,
+          body: jsonEncode({
+            'titulo': doc.titulo,
+            'nomeArquivo': doc.nomeArquivo,
+            'extensao': doc.extensao,
+            'tamanhoBytes': doc.tamanhoBytes,
+            'dataValidade': doc.dataValidade?.toIso8601String(),
+            'conteudoBase64': doc.conteudoBase64,
+          }),
+        ),
+      );
+      if (resp.statusCode == 200 || resp.statusCode == 201) {
+        return;
+      }
+    } catch (_) {}
+  }
+
+  final atuais = await listarDocumentosEmpresa(forcarAtualizacao: true);
   atuais.insert(0, doc);
   final prefs = await SharedPreferences.getInstance();
   final chave = 'licithub_docs_${SessaoUsuario.emailUsuario}';
@@ -652,7 +896,29 @@ Future<void> salvarDocumentoEmpresa(DocumentoEmpresa doc) async {
 }
 
 Future<void> excluirDocumentoEmpresa(String id) async {
-  final atuais = await listarDocumentosEmpresa();
+  _cacheDocs = null;
+  _cacheDashboard = null;
+
+  final token = SessaoUsuario.accessToken;
+  final idNum = int.tryParse(id);
+  if (idNum != null &&
+      token != null &&
+      token.isNotEmpty &&
+      !token.startsWith('local_token_')) {
+    try {
+      final resp = await _requisicaoAutenticada(
+        (headers) => http.delete(
+          Uri.parse('$apiLicitacoesUrl/api/documentos/$idNum'),
+          headers: headers,
+        ),
+      );
+      if (resp.statusCode == 204 || resp.statusCode == 200) {
+        return;
+      }
+    } catch (_) {}
+  }
+
+  final atuais = await listarDocumentosEmpresa(forcarAtualizacao: true);
   atuais.removeWhere((d) => d.id == id);
   final prefs = await SharedPreferences.getInstance();
   final chave = 'licithub_docs_${SessaoUsuario.emailUsuario}';

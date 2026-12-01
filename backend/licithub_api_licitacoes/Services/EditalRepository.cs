@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MySqlConnector;
 
 namespace licithub_api_empresas.Services;
@@ -14,6 +15,22 @@ public class EditalRepository
     {
         "INTERESSE", "ANALISANDO", "PROPOSTA_EM_PREPARO", "PARTICIPANDO", "GANHOU", "PERDEU", "DESCARTADO"
     };
+
+    private static string NormalizarStatusAcompanhamento(string statusRaw)
+    {
+        var s = (statusRaw ?? string.Empty).Trim().ToUpperInvariant();
+        return s switch
+        {
+            "INTERESSE" => "INTERESSE",
+            "EM_ANALISE" or "ANALISANDO" => "ANALISANDO",
+            "EMPACADA" or "PROPOSTA_EM_PREPARO" => "PROPOSTA_EM_PREPARO",
+            "PROPOSTA_ENVIADA" or "PARTICIPANDO" => "PARTICIPANDO",
+            "GANHA" or "GANHOU" => "GANHOU",
+            "PERDIDA" or "PERDEU" => "PERDEU",
+            "DESCARTADO" => "DESCARTADO",
+            _ => s
+        };
+    }
 
     private readonly string _connectionString;
 
@@ -239,7 +256,7 @@ public class EditalRepository
         string? termo, string? uf, decimal? valorMinimo, string? modalidade, string? situacao, string? municipio, int pagina, int tamanhoPagina)
     {
         pagina = Math.Max(1, pagina);
-        tamanhoPagina = Math.Clamp(tamanhoPagina, 5, 50);
+        tamanhoPagina = Math.Clamp(tamanhoPagina, 5, 100);
         var offset = (pagina - 1) * tamanhoPagina;
 
         using var conexao = new MySqlConnection(_connectionString);
@@ -250,8 +267,25 @@ public class EditalRepository
 
         if (!string.IsNullOrWhiteSpace(termo))
         {
-            filtros.Add("(l.ds_objeto LIKE @Termo OR o.nm_razao_social LIKE @Termo OR l.nm_municipio LIKE @Termo)");
-            parametros.Add(new MySqlParameter("@Termo", $"%{termo.Trim()}%"));
+            var limpo = termo.Trim();
+            var tokensFt = limpo
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(SomenteAlfanumericos)
+                .Where(t => t.Length >= 3)
+                .Select(t => $"+{t}*")
+                .ToList();
+
+            if (tokensFt.Count > 0)
+            {
+                filtros.Add("(MATCH(l.ds_objeto) AGAINST (@TermoFt IN BOOLEAN MODE) OR o.nm_razao_social LIKE @Termo OR l.nm_municipio LIKE @Termo OR l.nr_edital LIKE @Termo)");
+                parametros.Add(new MySqlParameter("@TermoFt", string.Join(" ", tokensFt)));
+                parametros.Add(new MySqlParameter("@Termo", $"%{limpo}%"));
+            }
+            else
+            {
+                filtros.Add("(l.ds_objeto LIKE @Termo OR o.nm_razao_social LIKE @Termo OR l.nm_municipio LIKE @Termo)");
+                parametros.Add(new MySqlParameter("@Termo", $"%{limpo}%"));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(uf) && UfsValidas.Contains(uf.Trim()))
@@ -361,7 +395,7 @@ public class EditalRepository
         var lista = new List<AcompanhamentoItemDto>();
         using var cmd = new MySqlCommand(@"
             SELECT a.id_acompanhamento, a.id_licitacao, a.st_acompanhamento, a.ds_anotacoes,
-                   l.nr_controle_pncp, l.nr_edital, l.nm_modalidade, l.ds_objeto, l.vl_estimado, l.sg_uf,
+                   l.nr_controle_pncp, l.nr_edital, l.nm_modalidade, l.ds_objeto, l.vl_estimado, l.sg_uf, l.dh_fim_propostas,
                    o.nm_razao_social
             FROM tb_acompanhamentos a
             INNER JOIN tb_licitacoes l ON l.id_licitacao = a.id_licitacao
@@ -384,7 +418,8 @@ public class EditalRepository
                 reader.GetString("nm_razao_social"),
                 reader.GetString("ds_objeto"),
                 reader.IsDBNull(reader.GetOrdinal("vl_estimado")) ? 0m : reader.GetDecimal("vl_estimado"),
-                reader.IsDBNull(reader.GetOrdinal("sg_uf")) ? "" : reader.GetString("sg_uf")
+                reader.IsDBNull(reader.GetOrdinal("sg_uf")) ? "" : reader.GetString("sg_uf"),
+                reader.IsDBNull(reader.GetOrdinal("dh_fim_propostas")) ? null : reader.GetDateTime("dh_fim_propostas")
             ));
         }
 
@@ -424,7 +459,7 @@ public class EditalRepository
     public async Task<bool> AtualizarStatusAcompanhamentoAsync(
         long idEmpresa, long idUsuario, long idAcompanhamento, string novoStatus, string? observacao)
     {
-        var statusNorm = novoStatus.Trim().ToUpperInvariant();
+        var statusNorm = NormalizarStatusAcompanhamento(novoStatus);
         if (!StatusAcompanhamentoValidos.Contains(statusNorm))
             throw new ArgumentException($"Status inválido: {novoStatus}");
 
@@ -465,6 +500,327 @@ public class EditalRepository
 
         await tx.CommitAsync();
         return true;
+    }
+
+    public async Task<bool> ExcluirAcompanhamentoAsync(long idEmpresa, long idAcompanhamento)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+        using var tx = await conexao.BeginTransactionAsync();
+
+        using var cmdVerifica = new MySqlCommand(
+            "SELECT COUNT(*) FROM tb_acompanhamentos WHERE id_acompanhamento = @Id AND id_empresa = @IdEmpresa",
+            conexao, tx);
+        cmdVerifica.Parameters.AddWithValue("@Id", idAcompanhamento);
+        cmdVerifica.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+        var existe = Convert.ToInt32(await cmdVerifica.ExecuteScalarAsync()) > 0;
+        if (!existe)
+            return false;
+
+        using var cmdEv = new MySqlCommand(
+            "DELETE FROM tb_acompanhamentos_eventos WHERE id_acompanhamento = @Id",
+            conexao, tx);
+        cmdEv.Parameters.AddWithValue("@Id", idAcompanhamento);
+        await cmdEv.ExecuteNonQueryAsync();
+
+        using var cmdDel = new MySqlCommand(
+            "DELETE FROM tb_acompanhamentos WHERE id_acompanhamento = @Id AND id_empresa = @IdEmpresa",
+            conexao, tx);
+        cmdDel.Parameters.AddWithValue("@Id", idAcompanhamento);
+        cmdDel.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+        await cmdDel.ExecuteNonQueryAsync();
+
+        await tx.CommitAsync();
+        return true;
+    }
+
+    public async Task GarantirTabelaDocumentosAsync()
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+        using var cmd = new MySqlCommand(@"
+            CREATE TABLE IF NOT EXISTS tb_documentos_empresa (
+                id_documento BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                id_empresa BIGINT NOT NULL,
+                id_usuario_upload BIGINT NULL,
+                nm_titulo VARCHAR(200) NOT NULL,
+                nm_arquivo VARCHAR(255) NOT NULL,
+                ds_extensao VARCHAR(20) NOT NULL DEFAULT 'pdf',
+                nr_tamanho_bytes INT NOT NULL DEFAULT 0,
+                dt_validade DATE NULL,
+                dh_envio DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                ds_conteudo_base64 LONGTEXT NOT NULL,
+                INDEX idx_docs_empresa (id_empresa),
+                INDEX idx_docs_validade (id_empresa, dt_validade),
+                CONSTRAINT fk_documentos_empresa_empresas FOREIGN KEY (id_empresa) REFERENCES tb_empresas (id_empresa),
+                CONSTRAINT fk_documentos_empresa_usuarios FOREIGN KEY (id_usuario_upload) REFERENCES tb_usuarios (id_usuario)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;", conexao);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<List<DocumentoEmpresaDto>> ListarDocumentosEmpresaAsync(long idEmpresa)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+
+        var lista = new List<DocumentoEmpresaDto>();
+        using var cmd = new MySqlCommand(@"
+            SELECT id_documento, nm_titulo, nm_arquivo, ds_extensao, nr_tamanho_bytes, dh_envio, dt_validade, ds_conteudo_base64
+            FROM tb_documentos_empresa
+            WHERE id_empresa = @IdEmpresa
+            ORDER BY dh_envio DESC, id_documento DESC", conexao);
+        cmd.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+
+        using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            lista.Add(new DocumentoEmpresaDto(
+                reader.GetInt64("id_documento").ToString(),
+                reader.GetString("nm_titulo"),
+                reader.GetString("nm_arquivo"),
+                reader.GetString("ds_extensao"),
+                reader.GetInt32("nr_tamanho_bytes"),
+                reader.GetDateTime("dh_envio"),
+                reader.IsDBNull(reader.GetOrdinal("dt_validade")) ? null : reader.GetDateTime("dt_validade"),
+                reader.GetString("ds_conteudo_base64")
+            ));
+        }
+
+        return lista;
+    }
+
+    public async Task<DocumentoEmpresaDto> SalvarDocumentoEmpresaAsync(
+        long idEmpresa, long idUsuario, string titulo, string nomeArquivo, string extensao, int tamanhoBytes, DateTime? dataValidade, string conteudoBase64)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+
+        var agora = DateTime.UtcNow;
+        using var cmd = new MySqlCommand(@"
+            INSERT INTO tb_documentos_empresa
+                (id_empresa, id_usuario_upload, nm_titulo, nm_arquivo, ds_extensao, nr_tamanho_bytes, dt_validade, dh_envio, ds_conteudo_base64)
+            VALUES
+                (@IdEmpresa, @IdUsuario, @Titulo, @Arquivo, @Extensao, @Tamanho, @Validade, @Envio, @Base64);
+            SELECT LAST_INSERT_ID();", conexao);
+
+        cmd.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+        cmd.Parameters.AddWithValue("@IdUsuario", idUsuario > 0 ? idUsuario : DBNull.Value);
+        cmd.Parameters.AddWithValue("@Titulo", Truncar(titulo, 200) ?? "Documento");
+        cmd.Parameters.AddWithValue("@Arquivo", Truncar(nomeArquivo, 255) ?? "arquivo.pdf");
+        cmd.Parameters.AddWithValue("@Extensao", Truncar(extensao, 20) ?? "pdf");
+        cmd.Parameters.AddWithValue("@Tamanho", Math.Max(0, tamanhoBytes));
+        cmd.Parameters.AddWithValue("@Validade", (object?)dataValidade?.Date ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@Envio", agora);
+        cmd.Parameters.AddWithValue("@Base64", conteudoBase64 ?? string.Empty);
+
+        var novoId = Convert.ToInt64(await cmd.ExecuteScalarAsync());
+        return new DocumentoEmpresaDto(
+            novoId.ToString(),
+            titulo,
+            nomeArquivo,
+            extensao,
+            tamanhoBytes,
+            agora,
+            dataValidade,
+            conteudoBase64 ?? string.Empty);
+    }
+
+    public async Task<bool> ExcluirDocumentoEmpresaAsync(long idEmpresa, long idDocumento)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+
+        using var cmd = new MySqlCommand(
+            "DELETE FROM tb_documentos_empresa WHERE id_documento = @Id AND id_empresa = @IdEmpresa",
+            conexao);
+        cmd.Parameters.AddWithValue("@Id", idDocumento);
+        cmd.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+        return await cmd.ExecuteNonQueryAsync() > 0;
+    }
+
+    public async Task<PerfilLicitacoesDto?> ObterPerfilEmpresaAsync(long idEmpresa)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+
+        var ufs = new List<string>();
+        using (var cmdUfs = new MySqlCommand(
+            "SELECT sg_uf FROM tb_empresas_regioes WHERE id_empresa = @IdEmpresa ORDER BY sg_uf", conexao))
+        {
+            cmdUfs.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            using var r = await cmdUfs.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+                ufs.Add(r.GetString("sg_uf"));
+        }
+
+        string palavras = "Tecnologia da Informação, Software, Cloud";
+        string faixa = "ACIMA_100K";
+        var modalidades = new List<string> { "Pregão", "Dispensa" };
+        bool temFiltroSalvo = false;
+
+        using (var cmdFiltro = new MySqlCommand(@"
+            SELECT ds_palavras_chave, vl_minimo, vl_maximo
+            FROM tb_filtros_alertas
+            WHERE id_empresa = @IdEmpresa AND nm_filtro = 'PERFIL_PRINCIPAL'
+            ORDER BY id_filtro_alerta DESC LIMIT 1", conexao))
+        {
+            cmdFiltro.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            using var r = await cmdFiltro.ExecuteReaderAsync();
+            if (await r.ReadAsync())
+            {
+                temFiltroSalvo = true;
+                var raw = r.IsDBNull(0) ? "" : r.GetString(0);
+                var partes = raw.Split("||MODS:", 2);
+                palavras = partes[0];
+                if (partes.Length > 1 && !string.IsNullOrWhiteSpace(partes[1]))
+                {
+                    modalidades = partes[1]
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToList();
+                }
+
+                decimal? vlMin = r.IsDBNull(1) ? null : r.GetDecimal(1);
+                decimal? vlMax = r.IsDBNull(2) ? null : r.GetDecimal(2);
+                faixa = (vlMin, vlMax) switch
+                {
+                    (>= 500000m, _) => "ACIMA_500K",
+                    (>= 100000m, _) => "ACIMA_100K",
+                    (_, <= 100000m) when vlMax.HasValue => "ATE_100K",
+                    _ => "QUALQUER"
+                };
+            }
+        }
+
+        if (!temFiltroSalvo && ufs.Count == 0)
+            return null;
+
+        return new PerfilLicitacoesDto(
+            ufs.Count > 0 ? ufs : ["SP"],
+            palavras,
+            faixa,
+            modalidades);
+    }
+
+    public async Task SalvarPerfilEmpresaAsync(long idEmpresa, PerfilLicitacoesDto dto)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+        using var tx = await conexao.BeginTransactionAsync();
+
+        using (var cmdLimpar = new MySqlCommand(
+            "DELETE FROM tb_empresas_regioes WHERE id_empresa = @IdEmpresa", conexao, tx))
+        {
+            cmdLimpar.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            await cmdLimpar.ExecuteNonQueryAsync();
+        }
+
+        foreach (var uf in (dto.Ufs ?? []).Select(NormalizarUf).Where(u => u is not null).Distinct())
+        {
+            using var cmdInsUf = new MySqlCommand(
+                "INSERT INTO tb_empresas_regioes (id_empresa, sg_uf) VALUES (@IdEmpresa, @Uf)", conexao, tx);
+            cmdInsUf.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            cmdInsUf.Parameters.AddWithValue("@Uf", uf!);
+            await cmdInsUf.ExecuteNonQueryAsync();
+        }
+
+        (decimal? vlMin, decimal? vlMax) = dto.FaixaValor switch
+        {
+            "ATE_100K" => ((decimal?)null, (decimal?)100000m),
+            "ACIMA_100K" => ((decimal?)100000m, (decimal?)null),
+            "ACIMA_500K" => ((decimal?)500000m, (decimal?)null),
+            _ => ((decimal?)null, (decimal?)null)
+        };
+
+        var mods = string.Join(",", dto.Modalidades ?? []);
+        var palavrasSerializadas = Truncar($"{dto.PalavrasChave ?? ""}||MODS:{mods}", 500);
+
+        using (var cmdDelFiltro = new MySqlCommand(
+            "DELETE FROM tb_filtros_alertas WHERE id_empresa = @IdEmpresa AND nm_filtro = 'PERFIL_PRINCIPAL'", conexao, tx))
+        {
+            cmdDelFiltro.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            await cmdDelFiltro.ExecuteNonQueryAsync();
+        }
+
+        using (var cmdInsFiltro = new MySqlCommand(@"
+            INSERT INTO tb_filtros_alertas
+                (id_empresa, nm_filtro, fl_usar_perfil_empresa, ds_palavras_chave, vl_minimo, vl_maximo, tp_frequencia, fl_ativo)
+            VALUES
+                (@IdEmpresa, 'PERFIL_PRINCIPAL', 1, @Palavras, @VlMin, @VlMax, 'DIARIA', 1)", conexao, tx))
+        {
+            cmdInsFiltro.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            cmdInsFiltro.Parameters.AddWithValue("@Palavras", (object?)palavrasSerializadas ?? DBNull.Value);
+            cmdInsFiltro.Parameters.AddWithValue("@VlMin", (object?)vlMin ?? DBNull.Value);
+            cmdInsFiltro.Parameters.AddWithValue("@VlMax", (object?)vlMax ?? DBNull.Value);
+            await cmdInsFiltro.ExecuteNonQueryAsync();
+        }
+
+        await tx.CommitAsync();
+    }
+
+    public async Task<AlertasConfigDto?> ObterAlertasEmpresaAsync(long idEmpresa)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+
+        using var cmd = new MySqlCommand(@"
+            SELECT ds_palavras_chave, tp_frequencia, fl_ativo
+            FROM tb_filtros_alertas
+            WHERE id_empresa = @IdEmpresa AND nm_filtro = 'ALERTAS_SISTEMA'
+            ORDER BY id_filtro_alerta DESC LIMIT 1", conexao);
+        cmd.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+
+        using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync())
+            return null;
+
+        var jsonRaw = r.IsDBNull(0) ? null : r.GetString(0);
+        if (!string.IsNullOrWhiteSpace(jsonRaw))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<AlertasConfigDto>(
+                    jsonRaw,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+            catch { }
+        }
+
+        var ativo = r.GetBoolean("fl_ativo");
+        var semanal = r.GetString("tp_frequencia") == "SEMANAL";
+        return new AlertasConfigDto(ativo, ativo, ativo, semanal, true, true);
+    }
+
+    public async Task SalvarAlertasEmpresaAsync(long idEmpresa, AlertasConfigDto dto)
+    {
+        using var conexao = new MySqlConnection(_connectionString);
+        await conexao.OpenAsync();
+        using var tx = await conexao.BeginTransactionAsync();
+
+        using (var cmdDel = new MySqlCommand(
+            "DELETE FROM tb_filtros_alertas WHERE id_empresa = @IdEmpresa AND nm_filtro = 'ALERTAS_SISTEMA'", conexao, tx))
+        {
+            cmdDel.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            await cmdDel.ExecuteNonQueryAsync();
+        }
+
+        var jsonFlags = Truncar(JsonSerializer.Serialize(dto), 500);
+        var freq = dto.ResumoSemanal ? "SEMANAL" : "DIARIA";
+        var ativo = dto.CertidoesVencendo || dto.NovosEditaisPncp || dto.PrazosFunil || dto.ResumoSemanal;
+
+        using (var cmdIns = new MySqlCommand(@"
+            INSERT INTO tb_filtros_alertas
+                (id_empresa, nm_filtro, fl_usar_perfil_empresa, ds_palavras_chave, tp_frequencia, fl_ativo)
+            VALUES
+                (@IdEmpresa, 'ALERTAS_SISTEMA', 1, @JsonFlags, @Freq, @Ativo)", conexao, tx))
+        {
+            cmdIns.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
+            cmdIns.Parameters.AddWithValue("@JsonFlags", (object?)jsonFlags ?? DBNull.Value);
+            cmdIns.Parameters.AddWithValue("@Freq", freq);
+            cmdIns.Parameters.AddWithValue("@Ativo", ativo ? 1 : 0);
+            await cmdIns.ExecuteNonQueryAsync();
+        }
+
+        await tx.CommitAsync();
     }
 
     private static async Task<List<ItemLicitacaoDetalheDto>> LerItensBancoAsync(
@@ -647,4 +1003,29 @@ public record AcompanhamentoItemDto(
     string Orgao,
     string Objeto,
     decimal ValorEstimado,
-    string Uf);
+    string Uf,
+    DateTime? DataEncerramentoProposta);
+
+public record DocumentoEmpresaDto(
+    string Id,
+    string Titulo,
+    string NomeArquivo,
+    string Extensao,
+    int TamanhoBytes,
+    DateTime DataEnvio,
+    DateTime? DataValidade,
+    string ConteudoBase64);
+
+public record PerfilLicitacoesDto(
+    List<string> Ufs,
+    string PalavrasChave,
+    string FaixaValor,
+    List<string> Modalidades);
+
+public record AlertasConfigDto(
+    bool CertidoesVencendo,
+    bool NovosEditaisPncp,
+    bool PrazosFunil,
+    bool ResumoSemanal,
+    bool CanalEmail,
+    bool CanalPainel);

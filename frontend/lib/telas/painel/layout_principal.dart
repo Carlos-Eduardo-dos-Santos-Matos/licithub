@@ -1,11 +1,10 @@
 import 'dart:convert';
-// ignore: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import '../../componentes/menu_lateral.dart';
 import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
+import '../../servicos/arquivos_plataforma.dart';
 import 'modais_conta.dart';
 import 'tela_buscar_editais.dart';
 import 'tela_dashboard.dart';
@@ -29,15 +28,26 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   final TextEditingController _buscaRapidaCtrl = TextEditingController();
 
   int _selectedIndex = 0;
+  final Set<int> _abasVisitadas = {0};
   Edital? _editalSelecionado;
   String? _filtroBuscaUf;
   String? _filtroBuscaTermo;
   int _filtroBuscaNonce = 0;
+  int _dashboardNonce = 0;
 
   int _qtdFunil = 0;
   int _qtdPrazosUrgentes = 0;
   int _qtdAlertasDocs = 0;
   bool _sincronizandoPncp = false;
+  bool _notificacoesLidas = false;
+  List<
+      ({
+        String titulo,
+        String subtitulo,
+        IconData icone,
+        Color cor,
+        int abaDestino,
+      })> _notificacoes = [];
 
   @override
   void initState() {
@@ -58,6 +68,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     final hoje = DateTime.now();
     final baseHoje = DateTime(hoje.year, hoje.month, hoje.day);
 
+    final novasNotifs = <({
+      String titulo,
+      String subtitulo,
+      IconData icone,
+      Color cor,
+      int abaDestino,
+    })>[];
+
     try {
       final funil = await listarAcompanhamentosFunil();
       funilCount = funil.length;
@@ -70,7 +88,17 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           final dias = DateTime(dt.year, dt.month, dt.day)
               .difference(baseHoje)
               .inDays;
-          if (dias <= 15) prazosUrgentes++;
+          if (dias <= 15) {
+            prazosUrgentes++;
+            novasNotifs.add((
+              titulo: 'Prazo próximo no Funil',
+              subtitulo:
+                  '${item['orgao'] ?? item['titulo'] ?? 'Licitação'} • ${dias < 0 ? 'Vencido' : dias == 0 ? 'Encerra hoje' : 'Em $dias dias'}',
+              icone: Icons.event_outlined,
+              cor: const Color(0xFFF59E0B),
+              abaDestino: 4,
+            ));
+          }
         }
       }
     } catch (_) {}
@@ -85,8 +113,38 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           if (dias <= 15) {
             docsAlerta++;
             prazosUrgentes++;
+            novasNotifs.add((
+              titulo: dias < 0 ? 'Certidão vencida' : 'Certidão vencendo',
+              subtitulo:
+                  '${doc.titulo} • ${dias < 0 ? 'Venceu há ${-dias}d' : dias == 0 ? 'Vence hoje' : 'Vence em $dias dias'}',
+              icone: Icons.warning_amber_rounded,
+              cor: dias < 0
+                  ? const Color(0xFFEF4444)
+                  : const Color(0xFFF59E0B),
+              abaDestino: 5,
+            ));
           }
         }
+      }
+    } catch (_) {}
+
+    try {
+      final perfil = await PreferenciasConta.carregarPerfilLicitacoes();
+      final editais = await buscarLicitacoes();
+      final ufs = ((perfil['ufs'] as List<dynamic>?) ?? [])
+          .map((e) => e.toString().toUpperCase())
+          .toSet();
+      final compativeis =
+          editais.where((e) => ufs.isEmpty || ufs.contains(e.uf.toUpperCase())).toList();
+      if (compativeis.isNotEmpty) {
+        novasNotifs.insert(0, (
+          titulo: '${compativeis.length} oportunidade(s) para seu perfil',
+          subtitulo:
+              'Mais recente: ${compativeis.first.orgao} (${compativeis.first.uf})',
+          icone: Icons.auto_awesome_rounded,
+          cor: const Color(0xFF3B82F6),
+          abaDestino: 1,
+        ));
       }
     } catch (_) {}
 
@@ -95,6 +153,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       _qtdFunil = funilCount;
       _qtdPrazosUrgentes = prazosUrgentes;
       _qtdAlertasDocs = docsAlerta;
+      _notificacoes = novasNotifs;
     });
   }
 
@@ -111,6 +170,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           backgroundColor: const Color(0xFF059669),
         ),
       );
+      setState(() => _dashboardNonce++);
       _carregarContadoresSidebar();
     } catch (e) {
       if (!mounted) return;
@@ -131,9 +191,20 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
+  void _selecionarAba(int indice) {
+    setState(() {
+      _selectedIndex = indice;
+      _abasVisitadas.add(indice);
+      _editalSelecionado = null;
+      if (indice == 0) _dashboardNonce++;
+    });
+    _carregarContadoresSidebar();
+  }
+
   void _navegarParaBusca({String? uf, String? termo}) {
     setState(() {
       _selectedIndex = 2;
+      _abasVisitadas.add(2);
       _editalSelecionado = null;
       _filtroBuscaUf = uf;
       _filtroBuscaTermo = termo;
@@ -219,51 +290,56 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
     final List<Widget> pages = [
       TelaDashboard(
+        recarregarNonce: _dashboardNonce,
         aoSelecionarUf: (uf) => _navegarParaBusca(uf: uf),
         aoSelecionarEdital: (edital) {
           setState(() {
             _editalSelecionado = edital;
           });
         },
-        aoIrParaAba: (indice) {
-          setState(() {
-            _selectedIndex = indice;
-            _editalSelecionado = null;
-          });
-          _carregarContadoresSidebar();
-        },
+        aoIrParaAba: _selecionarAba,
       ),
-      TelaRecomendacoes(
-        onAnalisar: (edital) {
-          setState(() {
-            _editalSelecionado = edital;
-          });
-        },
-        onAbrirPerfilLicitacoes: _abrirModalPerfilLicitacoes,
-      ),
-      TelaBuscarEditais(
-        ufInicial: _filtroBuscaUf,
-        termoInicial: _filtroBuscaTermo,
-        filtroNonce: _filtroBuscaNonce,
-        onAnalisar: (edital) {
-          setState(() {
-            _editalSelecionado = edital;
-          });
-        },
-      ),
-      const TelaFunil(),
-      TelaPrazos(
-        onIrParaFunil: () => setState(() => _selectedIndex = 3),
-        onIrParaDocumentos: () => setState(() => _selectedIndex = 5),
-      ),
-      const TelaDocumentos(),
+      _abasVisitadas.contains(1)
+          ? TelaRecomendacoes(
+              onAnalisar: (edital) {
+                setState(() {
+                  _editalSelecionado = edital;
+                });
+              },
+              onAbrirPerfilLicitacoes: _abrirModalPerfilLicitacoes,
+            )
+          : const SizedBox.shrink(),
+      _abasVisitadas.contains(2)
+          ? TelaBuscarEditais(
+              ufInicial: _filtroBuscaUf,
+              termoInicial: _filtroBuscaTermo,
+              filtroNonce: _filtroBuscaNonce,
+              onAnalisar: (edital) {
+                setState(() {
+                  _editalSelecionado = edital;
+                });
+              },
+            )
+          : const SizedBox.shrink(),
+      _abasVisitadas.contains(3)
+          ? const TelaFunil()
+          : const SizedBox.shrink(),
+      _abasVisitadas.contains(4)
+          ? TelaPrazos(
+              onIrParaFunil: () => _selecionarAba(3),
+              onIrParaDocumentos: () => _selecionarAba(5),
+            )
+          : const SizedBox.shrink(),
+      _abasVisitadas.contains(5)
+          ? const TelaDocumentos()
+          : const SizedBox.shrink(),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final largura = constraints.maxWidth;
         final isCompact = largura < 960;
-        final mostrarBuscaGlobal = largura >= 860;
+        final mostrarBuscaGlobal = largura >= 1080;
         final isVeryCompact = largura < 640;
 
         Widget construirMenu({required bool fecharDrawerAoClicar}) {
@@ -277,11 +353,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             sincronizandoPncp: _sincronizandoPncp,
             aoSincronizarPncp: _sincronizarPncpPelaSidebar,
             aoSelecionarItem: (index) {
-              setState(() {
-                _selectedIndex = index;
-                _editalSelecionado = null;
-              });
-              _carregarContadoresSidebar();
+              _selecionarAba(index);
               if (fecharDrawerAoClicar) {
                 _scaffoldKey.currentState?.closeDrawer();
               }
@@ -554,7 +626,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             label: isDark ? 'Ativar modo claro' : 'Ativar modo escuro',
             button: true,
             child: Tooltip(
-              message: isDark ? 'Alternar para Modo Claro' : 'Alternar para Modo Escuro',
+              message: isDark
+                  ? 'Alternar para Modo Claro'
+                  : 'Alternar para Modo Escuro',
               child: InkWell(
                 onTap: () => acessibilidadeApp.alternarTema(),
                 borderRadius: BorderRadius.circular(8),
@@ -596,6 +670,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 ),
               ),
             ),
+          ),
+          const SizedBox(width: 10),
+          _buildBotaoNotificacoes(
+            isDark: isDark,
+            corTexto: corTexto,
+            corSubtexto: corSubtexto,
+            corBorda: corBorda,
           ),
           SizedBox(width: isVeryCompact ? 8 : 14),
           Container(width: 1, height: 26, color: corBorda),
@@ -744,6 +825,210 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     );
   }
 
+  Widget _buildBotaoNotificacoes({
+    required bool isDark,
+    required Color corTexto,
+    required Color corSubtexto,
+    required Color corBorda,
+  }) {
+    final qtdNaoLidas = _notificacoesLidas ? 0 : _notificacoes.length;
+
+    return PopupMenuButton<String>(
+      tooltip: 'Notificações e alertas',
+      offset: const Offset(0, 46),
+      constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
+      onSelected: (valor) {
+        if (valor == 'marcar_lidas') {
+          setState(() => _notificacoesLidas = true);
+        } else if (valor == 'configurar') {
+          _abrirModalAlertas();
+        } else if (valor.startsWith('aba:')) {
+          final idx = int.tryParse(valor.substring(4));
+          if (idx != null) {
+            setState(() => _notificacoesLidas = true);
+            _selecionarAba(idx);
+          }
+        }
+      },
+      itemBuilder: (context) {
+        final itens = <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            enabled: false,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Notificações',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: corTexto,
+                  ),
+                ),
+                Text(
+                  qtdNaoLidas > 0
+                      ? '$qtdNaoLidas pendente${qtdNaoLidas == 1 ? '' : 's'}'
+                      : 'Em dia',
+                  style: TextStyle(fontSize: 11.5, color: corSubtexto),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(),
+        ];
+
+        if (_notificacoes.isEmpty) {
+          itens.add(
+            PopupMenuItem<String>(
+              enabled: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 18,
+                      color: Color(0xFF10B981),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Nenhum alerta pendente no momento.',
+                        style: TextStyle(fontSize: 12.5, color: corSubtexto),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        } else {
+          for (final n in _notificacoes.take(5)) {
+            itens.add(
+              PopupMenuItem<String>(
+                value: 'aba:${n.abaDestino}',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: n.cor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(n.icone, size: 16, color: n.cor),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              n.titulo,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: corTexto,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              n.subtitulo,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: corSubtexto,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+        }
+
+        itens.add(const PopupMenuDivider());
+        if (qtdNaoLidas > 0) {
+          itens.add(
+            const PopupMenuItem<String>(
+              value: 'marcar_lidas',
+              child: Row(
+                children: [
+                  Icon(Icons.done_all_rounded, size: 17),
+                  SizedBox(width: 10),
+                  Text('Marcar todas como lidas'),
+                ],
+              ),
+            ),
+          );
+        }
+        itens.add(
+          const PopupMenuItem<String>(
+            value: 'configurar',
+            child: Row(
+              children: [
+                Icon(Icons.tune_rounded, size: 17),
+                SizedBox(width: 10),
+                Text('Configurar alertas'),
+              ],
+            ),
+          ),
+        );
+        return itens;
+      },
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF182236) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: corBorda),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(
+              qtdNaoLidas > 0
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_outlined,
+              size: 18,
+              color: corTexto,
+            ),
+            if (qtdNaoLidas > 0)
+              Positioned(
+                right: -5,
+                top: -5,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4.5,
+                    vertical: 1,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEF4444),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    qtdNaoLidas > 9 ? '9+' : '$qtdNaoLidas',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildAvatarUsuario(String iniciais, {double raio = 18}) {
     final foto = SessaoUsuario.fotoPerfilBase64;
     if (foto != null && foto.isNotEmpty) {
@@ -811,23 +1096,11 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
   }
 
   Future<void> _selecionarFoto() async {
-    final input = html.FileUploadInputElement()..accept = 'image/*';
-    input.click();
-    await input.onChange.first;
-    final file = input.files?.first;
-    if (file == null) return;
-
-    final reader = html.FileReader();
-    reader.readAsDataUrl(file);
-    await reader.onLoadEnd.first;
-
-    final dataUrl = reader.result?.toString() ?? '';
-    final idx = dataUrl.indexOf(',');
-    if (idx != -1 && mounted) {
-      setState(() {
-        _fotoBase64 = dataUrl.substring(idx + 1);
-      });
-    }
+    final arquivo = await selecionarArquivoNoNavegador(accept: 'image/*');
+    if (arquivo == null || !mounted) return;
+    setState(() {
+      _fotoBase64 = base64Encode(arquivo.bytes);
+    });
   }
 
   Future<void> _salvarAlteracoes() async {
