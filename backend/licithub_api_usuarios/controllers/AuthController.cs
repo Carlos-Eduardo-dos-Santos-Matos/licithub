@@ -42,6 +42,25 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
             : Ok(tokens);
     }
 
+    [HttpPost("google")]
+    [AllowAnonymous]
+    [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TokenResponse>> LoginGoogle(
+        GoogleLoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        var tokens = await authService.LoginGoogleAsync(request, cancellationToken);
+        return tokens is null
+            ? NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "Conta não encontrada",
+                Detail = "Nenhuma conta cadastrada para este e-mail Google."
+            })
+            : Ok(tokens);
+    }
+
     [HttpPost("refresh")]
     [AllowAnonymous]
     [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]

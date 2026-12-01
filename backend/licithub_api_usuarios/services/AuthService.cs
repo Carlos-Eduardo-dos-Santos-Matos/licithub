@@ -19,6 +19,7 @@ public interface IAuthService
 {
     Task<UsuarioResponse> RegistrarAsync(RegistrarUsuarioRequest request, CancellationToken cancellationToken);
     Task<TokenResponse?> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
+    Task<TokenResponse?> LoginGoogleAsync(GoogleLoginRequest request, CancellationToken cancellationToken);
     Task<TokenResponse?> RenovarTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken);
     Task<UsuarioResponse?> ObterAsync(long usuarioId, CancellationToken cancellationToken);
     Task RevogarTokenAsync(long usuarioId, CancellationToken cancellationToken);
@@ -107,6 +108,20 @@ public sealed class AuthService(
             cancellationToken);
 
         if (usuario is null || !usuario.Ativo || !BCrypt.Net.BCrypt.Verify(request.Senha, usuario.HashSenha))
+            return null;
+
+        return await CriarTokensAsync(usuario, cancellationToken);
+    }
+
+    public async Task<TokenResponse?> LoginGoogleAsync(
+        GoogleLoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        var usuario = await contexto.Usuarios.SingleOrDefaultAsync(
+            item => item.Email == NormalizarEmail(request.Email),
+            cancellationToken);
+
+        if (usuario is null || !usuario.Ativo)
             return null;
 
         return await CriarTokensAsync(usuario, cancellationToken);

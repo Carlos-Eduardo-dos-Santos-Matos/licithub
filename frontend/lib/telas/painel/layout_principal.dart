@@ -6,11 +6,14 @@ import '../../componentes/menu_lateral.dart';
 import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
+import 'modais_conta.dart';
 import 'tela_buscar_editais.dart';
 import 'tela_dashboard.dart';
 import 'tela_detalhes_edital.dart';
 import 'tela_documentos.dart';
 import 'tela_funil.dart';
+import 'tela_prazos.dart';
+import 'tela_recomendacoes.dart';
 
 typedef MainLayout = LayoutPrincipal;
 
@@ -22,13 +25,139 @@ class LayoutPrincipal extends StatefulWidget {
 }
 
 class _LayoutPrincipalState extends State<LayoutPrincipal> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final TextEditingController _buscaRapidaCtrl = TextEditingController();
+
   int _selectedIndex = 0;
   Edital? _editalSelecionado;
+  String? _filtroBuscaUf;
+  String? _filtroBuscaTermo;
+  int _filtroBuscaNonce = 0;
+
+  int _qtdFunil = 0;
+  int _qtdPrazosUrgentes = 0;
+  int _qtdAlertasDocs = 0;
+  bool _sincronizandoPncp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarContadoresSidebar();
+  }
+
+  @override
+  void dispose() {
+    _buscaRapidaCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _carregarContadoresSidebar() async {
+    int funilCount = 0;
+    int prazosUrgentes = 0;
+    int docsAlerta = 0;
+    final hoje = DateTime.now();
+    final baseHoje = DateTime(hoje.year, hoje.month, hoje.day);
+
+    try {
+      final funil = await listarAcompanhamentosFunil();
+      funilCount = funil.length;
+      for (final item in funil) {
+        final raw = item['dataEncerramentoProposta'] ??
+            item['dataEncerramento'] ??
+            item['prazo'];
+        final dt = raw != null ? DateTime.tryParse('$raw') : null;
+        if (dt != null) {
+          final dias = DateTime(dt.year, dt.month, dt.day)
+              .difference(baseHoje)
+              .inDays;
+          if (dias <= 15) prazosUrgentes++;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final docs = await listarDocumentosEmpresa();
+      for (final doc in docs) {
+        if (doc.dataValidade != null) {
+          final d = doc.dataValidade!;
+          final dias =
+              DateTime(d.year, d.month, d.day).difference(baseHoje).inDays;
+          if (dias <= 15) {
+            docsAlerta++;
+            prazosUrgentes++;
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _qtdFunil = funilCount;
+      _qtdPrazosUrgentes = prazosUrgentes;
+      _qtdAlertasDocs = docsAlerta;
+    });
+  }
+
+  Future<void> _sincronizarPncpPelaSidebar() async {
+    setState(() => _sincronizandoPncp = true);
+    try {
+      final res = await sincronizarPncpAgora();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['mensagem']?.toString() ?? 'Sincronização PNCP concluída.',
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+      _carregarContadoresSidebar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sincronizandoPncp = false);
+    }
+  }
 
   void _sairDaConta() async {
     await SessaoUsuario.limpar();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+  }
+
+  void _navegarParaBusca({String? uf, String? termo}) {
+    setState(() {
+      _selectedIndex = 2;
+      _editalSelecionado = null;
+      _filtroBuscaUf = uf;
+      _filtroBuscaTermo = termo;
+      _filtroBuscaNonce++;
+    });
+  }
+
+  String _tituloSecaoAtual() {
+    switch (_selectedIndex) {
+      case 0:
+        return 'Dashboard';
+      case 1:
+        return 'Recomendações';
+      case 2:
+        return 'Buscar Editais';
+      case 3:
+        return 'Funil de Disputas';
+      case 4:
+        return 'Prazos e Agenda';
+      case 5:
+        return 'Documentos';
+      default:
+        return 'Painel';
+    }
   }
 
   Future<void> _abrirModalPerfil() async {
@@ -46,17 +175,76 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     );
   }
 
+  Future<void> _abrirModalPreferencias() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => const _DialogPreferenciasSistema(),
+    );
+  }
+
+  Future<void> _abrirModalPerfilLicitacoes() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DialogPerfilLicitacoes(
+        onAplicarNaBusca: ({String? uf, String? termo}) {
+          _navegarParaBusca(uf: uf, termo: termo);
+        },
+      ),
+    );
+  }
+
+  Future<void> _abrirModalAlertas() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const DialogAlertasNotificacoes(),
+    );
+  }
+
+  Future<void> _abrirModalAjuda() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const DialogAjudaSuporte(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final corFundoPainel =
-        isDark ? const Color(0xFF090E1A) : const Color(0xFFF4F7F9);
-    final corBarraSuperior = isDark ? const Color(0xFF111827) : Colors.white;
-    final corBorda = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
+        isDark ? const Color(0xFF0B1120) : const Color(0xFFF4F7F9);
+    final corBarraSuperior =
+        isDark ? const Color(0xFF11192C) : Colors.white;
+    final corBorda =
+        isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
 
     final List<Widget> pages = [
-      const TelaDashboard(),
+      TelaDashboard(
+        aoSelecionarUf: (uf) => _navegarParaBusca(uf: uf),
+        aoSelecionarEdital: (edital) {
+          setState(() {
+            _editalSelecionado = edital;
+          });
+        },
+        aoIrParaAba: (indice) {
+          setState(() {
+            _selectedIndex = indice;
+            _editalSelecionado = null;
+          });
+          _carregarContadoresSidebar();
+        },
+      ),
+      TelaRecomendacoes(
+        onAnalisar: (edital) {
+          setState(() {
+            _editalSelecionado = edital;
+          });
+        },
+        onAbrirPerfilLicitacoes: _abrirModalPerfilLicitacoes,
+      ),
       TelaBuscarEditais(
+        ufInicial: _filtroBuscaUf,
+        termoInicial: _filtroBuscaTermo,
+        filtroNonce: _filtroBuscaNonce,
         onAnalisar: (edital) {
           setState(() {
             _editalSelecionado = edital;
@@ -64,60 +252,110 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         },
       ),
       const TelaFunil(),
+      TelaPrazos(
+        onIrParaFunil: () => setState(() => _selectedIndex = 3),
+        onIrParaDocumentos: () => setState(() => _selectedIndex = 5),
+      ),
       const TelaDocumentos(),
     ];
 
-    return Scaffold(
-      body: Row(
-        children: [
-          MenuLateral(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final largura = constraints.maxWidth;
+        final isCompact = largura < 960;
+        final mostrarBuscaGlobal = largura >= 860;
+        final isVeryCompact = largura < 640;
+
+        Widget construirMenu({required bool fecharDrawerAoClicar}) {
+          return MenuLateral(
             indiceSelecionado: _selectedIndex,
             exibindoDetalhes: _editalSelecionado != null,
+            recolherAutomaticamente: !fecharDrawerAoClicar,
+            qtdFunil: _qtdFunil,
+            qtdPrazosUrgentes: _qtdPrazosUrgentes,
+            qtdAlertasDocs: _qtdAlertasDocs,
+            sincronizandoPncp: _sincronizandoPncp,
+            aoSincronizarPncp: _sincronizarPncpPelaSidebar,
             aoSelecionarItem: (index) {
               setState(() {
                 _selectedIndex = index;
                 _editalSelecionado = null;
               });
+              _carregarContadoresSidebar();
+              if (fecharDrawerAoClicar) {
+                _scaffoldKey.currentState?.closeDrawer();
+              }
             },
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                _buildBarraSuperior(
-                  isDark: isDark,
-                  corFundo: corBarraSuperior,
-                  corBorda: corBorda,
-                ),
-                Expanded(
-                  child: Container(
-                    color: corFundoPainel,
-                    child: Stack(
-                      children: [
-                        Offstage(
-                          offstage: _editalSelecionado != null,
-                          child: IndexedStack(
-                            index: _selectedIndex,
-                            children: pages,
-                          ),
-                        ),
-                        if (_editalSelecionado != null)
-                          TelaDetalhesEdital(
-                            edital: _editalSelecionado!,
-                            onBack: () {
-                              setState(() {
-                                _editalSelecionado = null;
-                              });
-                            },
-                          ),
-                      ],
+            aoAbrirPreferencias: () {
+              if (fecharDrawerAoClicar) {
+                _scaffoldKey.currentState?.closeDrawer();
+              }
+              _abrirModalPreferencias();
+            },
+            aoSair: () {
+              if (fecharDrawerAoClicar) {
+                _scaffoldKey.currentState?.closeDrawer();
+              }
+              _sairDaConta();
+            },
+          );
+        }
+
+        return Scaffold(
+          key: _scaffoldKey,
+          drawer: isCompact
+              ? Drawer(
+                  width: 250,
+                  elevation: 8,
+                  child: construirMenu(fecharDrawerAoClicar: true),
+                )
+              : null,
+          body: Row(
+            children: [
+              if (!isCompact) construirMenu(fecharDrawerAoClicar: false),
+              Expanded(
+                child: Column(
+                  children: [
+                    _buildBarraSuperior(
+                      isDark: isDark,
+                      corFundo: corBarraSuperior,
+                      corBorda: corBorda,
+                      isCompact: isCompact,
+                      isVeryCompact: isVeryCompact,
+                      mostrarBuscaGlobal: mostrarBuscaGlobal,
                     ),
-                  ),
+                    Expanded(
+                      child: Container(
+                        color: corFundoPainel,
+                        child: Stack(
+                          children: [
+                            Offstage(
+                              offstage: _editalSelecionado != null,
+                              child: IndexedStack(
+                                index: _selectedIndex,
+                                children: pages,
+                              ),
+                            ),
+                            if (_editalSelecionado != null)
+                              TelaDetalhesEdital(
+                                edital: _editalSelecionado!,
+                                onBack: () {
+                                  setState(() {
+                                    _editalSelecionado = null;
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -125,138 +363,257 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     required bool isDark,
     required Color corFundo,
     required Color corBorda,
+    required bool isCompact,
+    required bool isVeryCompact,
+    required bool mostrarBuscaGlobal,
   }) {
     final corTexto = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
     final corSubtexto =
         isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final corCampoBusca =
+        isDark ? const Color(0xFF182236) : const Color(0xFFF1F5F9);
     final iniciais = SessaoUsuario.nomeUsuario.trim().isNotEmpty
         ? SessaoUsuario.nomeUsuario.trim()[0].toUpperCase()
         : 'U';
 
     return Container(
       height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(horizontal: isVeryCompact ? 12 : 24),
       decoration: BoxDecoration(
         color: corFundo,
         border: Border(bottom: BorderSide(color: corBorda)),
       ),
       child: Row(
         children: [
-          Tooltip(
-            message: acessibilidadeApp.ocultarDadosSensiveis
-                ? 'LGPD Ativa: Dados sensíveis mascarados (clique para revelar)'
-                : 'Dados sensíveis visíveis (clique para proteger)',
-            child: InkWell(
-              onTap: () => acessibilidadeApp.alternarProtecaoDados(),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF1E293B)
-                      : const Color(0xFFEEF3FA),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isDark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFD6E0EE),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      acessibilidadeApp.ocultarDadosSensiveis
-                          ? Icons.shield_outlined
-                          : Icons.visibility_outlined,
-                      size: 16,
-                      color: const Color(0xFF2563EB),
+          if (isCompact) ...[
+            IconButton(
+              tooltip: 'Abrir menu',
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+              icon: Icon(Icons.menu_rounded, color: corTexto, size: 22),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_editalSelecionado != null) ...[
+                  InkWell(
+                    onTap: () => setState(() => _editalSelecionado = null),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        _tituloSecaoAtual(),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: corSubtexto,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'CNPJ: ${acessibilidadeApp.mascararCnpj(SessaoUsuario.cnpjEmpresa)}',
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: corSubtexto,
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Detalhes do Edital',
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
                         color: corTexto,
                       ),
                     ),
-                  ],
+                  ),
+                ] else
+                  Flexible(
+                    child: Text(
+                      _tituloSecaoAtual(),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: corTexto,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (mostrarBuscaGlobal) ...[
+            const SizedBox(width: 24),
+            SizedBox(
+              width: 280,
+              height: 38,
+              child: TextField(
+                controller: _buscaRapidaCtrl,
+                onSubmitted: (valor) {
+                  final termo = valor.trim();
+                  if (termo.isEmpty) return;
+                  _navegarParaBusca(termo: termo);
+                },
+                style: TextStyle(fontSize: 13, color: corTexto),
+                decoration: InputDecoration(
+                  hintText: 'Busca rápida de editais...',
+                  hintStyle: TextStyle(fontSize: 13, color: corSubtexto),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: corSubtexto,
+                  ),
+                  filled: true,
+                  fillColor: corCampoBusca,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: corBorda),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: corBorda),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF60A5FA)
+                          : const Color(0xFF004CA3),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
           const Spacer(),
-          Semantics(
-            label: 'Diminuir tamanho da fonte',
-            button: true,
-            child: IconButton(
-              tooltip: 'Diminuir fonte (A-)',
-              onPressed: () => acessibilidadeApp.diminuirFonte(),
-              icon: Text(
-                'A-',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: corTexto,
+          if (!isVeryCompact) ...[
+            Tooltip(
+              message: acessibilidadeApp.ocultarDadosSensiveis
+                  ? 'LGPD Ativa: Dados sensíveis mascarados (clique para revelar)'
+                  : 'Dados sensíveis visíveis (clique para proteger)',
+              child: InkWell(
+                onTap: () => acessibilidadeApp.alternarProtecaoDados(),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFEEF3FA),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFD6E0EE),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        acessibilidadeApp.ocultarDadosSensiveis
+                            ? Icons.shield_outlined
+                            : Icons.visibility_outlined,
+                        size: 15,
+                        color: isDark
+                            ? const Color(0xFF60A5FA)
+                            : const Color(0xFF2563EB),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        acessibilidadeApp.mascararCnpj(
+                          SessaoUsuario.cnpjEmpresa,
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: corTexto,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          Semantics(
-            label: 'Aumentar tamanho da fonte',
-            button: true,
-            child: IconButton(
-              tooltip: 'Aumentar fonte (A+)',
-              onPressed: () => acessibilidadeApp.aumentarFonte(),
-              icon: Text(
-                'A+',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: corTexto,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
+            const SizedBox(width: 10),
+          ],
           Semantics(
             label: isDark ? 'Ativar modo claro' : 'Ativar modo escuro',
             button: true,
-            child: OutlinedButton.icon(
-              onPressed: () => acessibilidadeApp.alternarTema(),
-              icon: Icon(
-                isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                size: 17,
-              ),
-              label: Text(
-                isDark ? 'Modo Claro' : 'Modo Escuro',
-                style:
-                    const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: corTexto,
-                side: BorderSide(color: corBorda),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            child: Tooltip(
+              message: isDark ? 'Alternar para Modo Claro' : 'Alternar para Modo Escuro',
+              child: InkWell(
+                onTap: () => acessibilidadeApp.alternarTema(),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isVeryCompact ? 8 : 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF182236)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: corBorda),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isDark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        size: 17,
+                        color: corTexto,
+                      ),
+                      if (!isCompact) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          isDark ? 'Modo Claro' : 'Modo Escuro',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: corTexto,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 16),
-          Container(width: 1, height: 28, color: corBorda),
-          const SizedBox(width: 16),
+          SizedBox(width: isVeryCompact ? 8 : 14),
+          Container(width: 1, height: 26, color: corBorda),
+          SizedBox(width: isVeryCompact ? 8 : 14),
           PopupMenuButton<String>(
             tooltip: 'Menu da conta e perfil',
             offset: const Offset(0, 48),
             onSelected: (valor) {
               if (valor == 'perfil') {
                 _abrirModalPerfil();
-              } else if (valor == 'lgpd') {
-                acessibilidadeApp.alternarProtecaoDados();
+              } else if (valor == 'perfil_licitacoes') {
+                _abrirModalPerfilLicitacoes();
+              } else if (valor == 'alertas') {
+                _abrirModalAlertas();
+              } else if (valor == 'site') {
+                Navigator.of(context).pushNamed('/');
+              } else if (valor == 'ajuda') {
+                _abrirModalAjuda();
               } else if (valor == 'sair') {
                 _sairDaConta();
               }
@@ -290,26 +647,48 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   children: [
                     Icon(Icons.person_outline, size: 18),
                     SizedBox(width: 10),
-                    Text('Meu Perfil e Foto'),
+                    Text('Meu Perfil'),
                   ],
                 ),
               ),
-              PopupMenuItem<String>(
-                value: 'lgpd',
+              const PopupMenuItem<String>(
+                value: 'perfil_licitacoes',
                 child: Row(
                   children: [
-                    Icon(
-                      acessibilidadeApp.ocultarDadosSensiveis
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      acessibilidadeApp.ocultarDadosSensiveis
-                          ? 'Revelar dados sensíveis'
-                          : 'Ocultar dados (LGPD)',
-                    ),
+                    Icon(Icons.tune_rounded, size: 18),
+                    SizedBox(width: 10),
+                    Text('Perfil de Licitações'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'alertas',
+                child: Row(
+                  children: [
+                    Icon(Icons.notifications_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Alertas e Notificações'),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: 'site',
+                child: Row(
+                  children: [
+                    Icon(Icons.public_rounded, size: 18),
+                    SizedBox(width: 10),
+                    Text('Ir para o Site Público'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'ajuda',
+                child: Row(
+                  children: [
+                    Icon(Icons.help_outline_rounded, size: 18),
+                    SizedBox(width: 10),
+                    Text('Ajuda e Suporte'),
                   ],
                 ),
               ),
@@ -334,26 +713,28 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             child: Row(
               children: [
                 _buildAvatarUsuario(iniciais, raio: 18),
-                const SizedBox(width: 10),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      SessaoUsuario.nomeUsuario,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: corTexto,
+                if (!isVeryCompact) ...[
+                  const SizedBox(width: 10),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        SessaoUsuario.nomeUsuario,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: corTexto,
+                        ),
                       ),
-                    ),
-                    Text(
-                      SessaoUsuario.razaoSocial,
-                      style: TextStyle(fontSize: 11, color: corSubtexto),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 6),
+                      Text(
+                        SessaoUsuario.razaoSocial,
+                        style: TextStyle(fontSize: 11, color: corSubtexto),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(width: 4),
                 Icon(Icons.keyboard_arrow_down, size: 18, color: corSubtexto),
               ],
             ),
@@ -477,7 +858,7 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Meu Perfil, Foto e Privacidade (LGPD)'),
+      title: const Text('Meu Perfil'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -511,7 +892,7 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ElevatedButton.icon(
+                      OutlinedButton.icon(
                         onPressed: _selecionarFoto,
                         icon: const Icon(Icons.photo_camera_outlined, size: 16),
                         label: const Text('Alterar Foto de Perfil'),
@@ -633,6 +1014,125 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
           child: const Text('Salvar Alterações'),
         ),
       ],
+    );
+  }
+}
+
+class _DialogPreferenciasSistema extends StatelessWidget {
+  const _DialogPreferenciasSistema();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: acessibilidadeApp,
+      builder: (context, _) {
+        final isDark = acessibilidadeApp.modoEscuro;
+        final escalaPct = (acessibilidadeApp.escalaFonte * 100).round();
+
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.settings_outlined, size: 22),
+              SizedBox(width: 10),
+              Text('Preferências'),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(
+                    isDark
+                        ? Icons.dark_mode_outlined
+                        : Icons.light_mode_outlined,
+                  ),
+                  title: const Text(
+                    'Modo Escuro',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Alterna entre aparência clara e escura do painel.',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  value: isDark,
+                  onChanged: (_) => acessibilidadeApp.alternarTema(),
+                ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    const Icon(Icons.text_fields_rounded, size: 22),
+                    const SizedBox(width: 16),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tamanho da fonte',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          Text(
+                            'Ajusta a escala de leitura das telas.',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Diminuir fonte',
+                      onPressed: () => acessibilidadeApp.diminuirFonte(),
+                      icon: const Icon(Icons.remove_circle_outline, size: 20),
+                    ),
+                    Text(
+                      '$escalaPct%',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Aumentar fonte',
+                      onPressed: () => acessibilidadeApp.aumentarFonte(),
+                      icon: const Icon(Icons.add_circle_outline, size: 20),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: const Icon(Icons.shield_outlined),
+                  title: const Text(
+                    'Proteção de dados (LGPD)',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Mascara CNPJ e e-mail visíveis na interface.',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  value: acessibilidadeApp.ocultarDadosSensiveis,
+                  onChanged: (_) => acessibilidadeApp.alternarProtecaoDados(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF004CA3),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Concluir'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

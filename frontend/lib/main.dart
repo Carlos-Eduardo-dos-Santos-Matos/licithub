@@ -58,6 +58,36 @@ class _LicitHubAppState extends State<LicitHubApp> {
     );
   }
 
+  PageRoute<T> _criarRotaAnimada<T>({
+    required RouteSettings settings,
+    required WidgetBuilder builder,
+    Offset deslocamento = const Offset(0.035, 0),
+  }) {
+    return PageRouteBuilder<T>(
+      settings: settings,
+      transitionDuration: const Duration(milliseconds: 420),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final curva = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curva,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: deslocamento,
+              end: Offset.zero,
+            ).animate(curva),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -79,15 +109,53 @@ class _LicitHubAppState extends State<LicitHubApp> {
             );
           },
           initialRoute: '/',
-          routes: {
-            '/': (context) => const TelaInicial(),
-            '/login': (routeContext) => TelaLogin(
-                  onLoginSuccess: (_) {
-                    Navigator.of(routeContext).pushReplacementNamed('/painel');
-                  },
-                ),
-            '/painel': _construirRotaProtegida,
-            '/dashboard': _construirRotaProtegida,
+          onGenerateRoute: (settings) {
+            switch (settings.name) {
+              case '/':
+                return _criarRotaAnimada(
+                  settings: settings,
+                  deslocamento: const Offset(-0.025, 0),
+                  builder: (_) => const TelaInicial(),
+                );
+              case '/login':
+                return _criarRotaAnimada(
+                  settings: settings,
+                  builder: (routeContext) => TelaLogin(
+                    onLoginSuccess: (_) {
+                      Navigator.of(routeContext)
+                          .pushReplacementNamed('/painel');
+                    },
+                  ),
+                );
+              case '/cadastro':
+                final args = settings.arguments is Map<String, dynamic>
+                    ? settings.arguments as Map<String, dynamic>
+                    : null;
+                return _criarRotaAnimada(
+                  settings: settings,
+                  builder: (routeContext) => TelaLogin(
+                    modoInicialCadastro: true,
+                    emailInicial: args?['email']?.toString(),
+                    nomeInicial: args?['nome']?.toString(),
+                    avisoInicial: args?['aviso']?.toString(),
+                    onLoginSuccess: (_) {
+                      Navigator.of(routeContext)
+                          .pushReplacementNamed('/painel');
+                    },
+                  ),
+                );
+              case '/painel':
+              case '/dashboard':
+                return _criarRotaAnimada(
+                  settings: settings,
+                  builder: _construirRotaProtegida,
+                );
+              default:
+                return _criarRotaAnimada(
+                  settings: settings,
+                  builder: (_) => const TelaInicial(),
+                );
+            }
           },
         );
       },

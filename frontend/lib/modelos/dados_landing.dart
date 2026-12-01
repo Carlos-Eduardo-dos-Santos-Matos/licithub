@@ -37,11 +37,6 @@ const String dadosLandingJson = '''
   ],
   "contatos": [
     {
-      "icone": "phone",
-      "titulo": "Telefone",
-      "valor": "(11) 0000-0000"
-    },
-    {
       "icone": "mail",
       "titulo": "E-mail",
       "valor": "contato@licithub.com.br"
@@ -49,12 +44,7 @@ const String dadosLandingJson = '''
     {
       "icone": "location",
       "titulo": "Endereço",
-      "valor": "São Paulo — SP, Brasil"
-    },
-    {
-      "icone": "clock",
-      "titulo": "Atendimento",
-      "valor": "Segunda a sexta: 9h às 18h"
+      "valor": "Santos - SP, Brasil"
     }
   ]
 }

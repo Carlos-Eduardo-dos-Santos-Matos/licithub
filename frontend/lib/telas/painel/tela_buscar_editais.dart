@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
 
@@ -6,8 +7,17 @@ typedef BuscarEditaisPage = TelaBuscarEditais;
 
 class TelaBuscarEditais extends StatefulWidget {
   final ValueChanged<Edital> onAnalisar;
+  final String? ufInicial;
+  final String? termoInicial;
+  final int filtroNonce;
 
-  const TelaBuscarEditais({super.key, required this.onAnalisar});
+  const TelaBuscarEditais({
+    super.key,
+    required this.onAnalisar,
+    this.ufInicial,
+    this.termoInicial,
+    this.filtroNonce = 0,
+  });
 
   @override
   State<TelaBuscarEditais> createState() => _TelaBuscarEditaisState();
@@ -21,9 +31,52 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
   bool _apenasAcima100k = false;
   late Future<List<Edital>> _editaisFuture;
 
+  static const _ufsFixas = {'SP', 'RJ', 'MG'};
+
+  bool get _temFiltrosAtivos =>
+      _buscaController.text.trim().isNotEmpty ||
+      _ufSelecionada != null ||
+      _modalidadeSelecionada != null ||
+      _situacaoSelecionada != null ||
+      _apenasAcima100k;
+
   @override
   void initState() {
     super.initState();
+    _aplicarFiltrosExternos(carregar: false);
+    _carregar();
+  }
+
+  @override
+  void didUpdateWidget(covariant TelaBuscarEditais oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filtroNonce != oldWidget.filtroNonce) {
+      _aplicarFiltrosExternos(carregar: true);
+    }
+  }
+
+  void _aplicarFiltrosExternos({required bool carregar}) {
+    if (widget.ufInicial != null) {
+      _ufSelecionada = widget.ufInicial;
+    } else if (widget.termoInicial != null) {
+      _ufSelecionada = null;
+    }
+    if (widget.termoInicial != null) {
+      _buscaController.text = widget.termoInicial!;
+    } else if (widget.ufInicial != null) {
+      _buscaController.clear();
+    }
+    if (carregar) {
+      _carregar();
+    }
+  }
+
+  void _limparFiltros() {
+    _buscaController.clear();
+    _ufSelecionada = null;
+    _modalidadeSelecionada = null;
+    _situacaoSelecionada = null;
+    _apenasAcima100k = false;
     _carregar();
   }
 
@@ -47,8 +100,11 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
 
   @override
   Widget build(BuildContext context) {
+    final c = CoresPainel.of(context);
+    final isCompact = MediaQuery.of(context).size.width < 760;
+
     return Padding(
-      padding: const EdgeInsets.all(40.0),
+      padding: EdgeInsets.all(isCompact ? 20.0 : 40.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -57,19 +113,21 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey.shade300),
+                    color: c.superficie,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.borda),
                   ),
                   child: TextField(
                     controller: _buscaController,
                     onSubmitted: (_) => _carregar(),
-                    decoration: const InputDecoration(
-                      hintText: 'Buscar por objeto, órgão público ou município...',
-                      hintStyle: TextStyle(color: Colors.black38),
-                      prefixIcon: Icon(Icons.search, color: Colors.black45),
+                    style: TextStyle(color: c.texto, fontSize: 14.5),
+                    decoration: InputDecoration(
+                      hintText:
+                          'Buscar por objeto, órgão público ou município...',
+                      hintStyle: TextStyle(color: c.textoSutil),
+                      prefixIcon: Icon(Icons.search, color: c.textoSecundario),
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 16),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 15),
                     ),
                   ),
                 ),
@@ -80,19 +138,25 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
                 child: ElevatedButton(
                   onPressed: _carregar,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: const Color(0xFF004CA3),
                     foregroundColor: Colors.white,
+                    elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  child: const Text('Pesquisar', style: TextStyle(fontWeight: FontWeight.bold)),
+                  child: const Text(
+                    'Pesquisar',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
           Wrap(
-            spacing: 12,
+            spacing: 10,
             runSpacing: 8,
             children: [
               FilterChip(
@@ -119,6 +183,15 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
                   _carregar();
                 },
               ),
+              if (_ufSelecionada != null && !_ufsFixas.contains(_ufSelecionada))
+                FilterChip(
+                  label: Text('Estado: $_ufSelecionada'),
+                  selected: true,
+                  onSelected: (_) {
+                    _ufSelecionada = null;
+                    _carregar();
+                  },
+                ),
               FilterChip(
                 label: const Text('Acima de R\$ 100k'),
                 selected: _apenasAcima100k,
@@ -159,6 +232,16 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
                   _carregar();
                 },
               ),
+              if (_temFiltrosAtivos)
+                ActionChip(
+                  avatar: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: c.textoSecundario,
+                  ),
+                  label: const Text('Limpar filtros'),
+                  onPressed: _limparFiltros,
+                ),
             ],
           ),
           const SizedBox(height: 24),
@@ -172,16 +255,19 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
 
                 if (snapshot.hasError) {
                   return Center(
-                    child: Text('Erro ao consultar licitações: ${snapshot.error}'),
+                    child: Text(
+                      'Erro ao consultar licitações: ${snapshot.error}',
+                      style: TextStyle(color: c.textoSecundario),
+                    ),
                   );
                 }
 
                 final lista = snapshot.data ?? [];
                 if (lista.isEmpty) {
-                  return const Center(
+                  return Center(
                     child: Text(
                       'Nenhuma licitação encontrada para os filtros aplicados.',
-                      style: TextStyle(fontSize: 16, color: Colors.black54),
+                      style: TextStyle(fontSize: 16, color: c.textoSecundario),
                     ),
                   );
                 }
@@ -189,7 +275,8 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
                 return ListView.separated(
                   itemCount: lista.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 16),
-                  itemBuilder: (context, index) => _buildCardEdital(lista[index]),
+                  itemBuilder: (context, index) =>
+                      _buildCardEdital(c, lista[index]),
                 );
               },
             ),
@@ -199,16 +286,18 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
     );
   }
 
-  Widget _buildCardEdital(Edital edital) {
-    final local = [edital.municipio, edital.uf].where((s) => s.isNotEmpty).join(' - ');
+  Widget _buildCardEdital(CoresPainel c, Edital edital) {
+    final local =
+        [edital.municipio, edital.uf].where((s) => s.isNotEmpty).join(' - ');
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.superficie,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.borda),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: c.sombra,
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -220,10 +309,10 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+              color: c.destaqueFundo,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.account_balance, color: Color(0xFF2563EB), size: 28),
+            child: Icon(Icons.account_balance, color: c.destaque, size: 26),
           ),
           const SizedBox(width: 20),
           Expanded(
@@ -232,13 +321,17 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
               children: [
                 Text(
                   '${edital.orgao} — ${edital.titulo}',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: c.texto,
+                  ),
                 ),
                 if (local.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     '$local • PNCP: ${edital.numeroControlePncp}',
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                    style: TextStyle(fontSize: 12.5, color: c.textoSutil),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -246,13 +339,24 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
                   edital.objeto,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14.5, color: Colors.black87, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    color: c.textoSecundario,
+                    height: 1.4,
+                  ),
                 ),
                 const SizedBox(height: 14),
-                const Text('Valor Estimado:', style: TextStyle(fontSize: 12.5, color: Colors.black45)),
+                Text(
+                  'Valor Estimado:',
+                  style: TextStyle(fontSize: 12.5, color: c.textoSutil),
+                ),
                 Text(
                   edital.valor,
-                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Color(0xFF10B981)),
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: c.sucesso,
+                  ),
                 ),
               ],
             ),
@@ -261,12 +365,18 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
           ElevatedButton(
             onPressed: () => widget.onAnalisar(edital),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
+              backgroundColor: const Color(0xFF004CA3),
               foregroundColor: Colors.white,
+              elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
-            child: const Text('Analisar Edital', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+            child: const Text(
+              'Analisar Edital',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),

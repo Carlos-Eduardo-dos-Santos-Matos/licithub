@@ -392,10 +392,10 @@ class _TelaDocumentosState extends State<TelaDocumentos> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF111827) : Colors.white,
+        color: isDark ? const Color(0xFF131C2E) : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+          color: isDark ? const Color(0xFF243049) : const Color(0xFFE2E8F0),
         ),
       ),
       child: Row(
@@ -404,12 +404,17 @@ class _TelaDocumentosState extends State<TelaDocumentos> {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: const Color(0xFF004CA3).withValues(alpha: 0.12),
+              color: (isDark
+                      ? const Color(0xFF60A5FA)
+                      : const Color(0xFF004CA3))
+                  .withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.description_outlined,
-              color: Color(0xFF2563EB),
+              color: isDark
+                  ? const Color(0xFF60A5FA)
+                  : const Color(0xFF2563EB),
             ),
           ),
           const SizedBox(width: 14),

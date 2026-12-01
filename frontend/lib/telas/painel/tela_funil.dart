@@ -234,9 +234,9 @@ class _TelaFunilState extends State<TelaFunil> {
     required bool isDark,
   }) {
     final corColuna =
-        isDark ? const Color(0xFF111827) : const Color(0xFFEFF4FA);
+        isDark ? const Color(0xFF131C2E) : const Color(0xFFEFF4FA);
     final corBorda =
-        isDark ? const Color(0xFF1E293B) : const Color(0xFFD6E0EE);
+        isDark ? const Color(0xFF243049) : const Color(0xFFD6E0EE);
 
     return DragTargetFunil(
       onWillAcceptWithDetails: (_) => true,
@@ -355,10 +355,10 @@ class _TelaFunilState extends State<TelaFunil> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        color: isDark ? const Color(0xFF1A2540) : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          color: isDark ? const Color(0xFF2C3B59) : const Color(0xFFE2E8F0),
         ),
       ),
       child: Column(
@@ -445,10 +445,12 @@ class _TelaFunilState extends State<TelaFunil> {
             children: [
               Text(
                 valorFormatado,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF16A34A),
+                  color: isDark
+                      ? const Color(0xFF34D399)
+                      : const Color(0xFF16A34A),
                 ),
               ),
               if (uf.isNotEmpty)
@@ -456,15 +458,20 @@ class _TelaFunilState extends State<TelaFunil> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                    color: (isDark
+                            ? const Color(0xFF60A5FA)
+                            : const Color(0xFF2563EB))
+                        .withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     uf,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF2563EB),
+                      color: isDark
+                          ? const Color(0xFF93C5FD)
+                          : const Color(0xFF2563EB),
                     ),
                   ),
                 ),

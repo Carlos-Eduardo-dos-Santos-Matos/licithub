@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-/// Serviço responsável por carregar dinamicamente as fontes Libre Baskerville (serifada)
-/// e IBM Plex Sans (sem serifa) no motor gráfico do Flutter.
+/// Serviço responsável por carregar dinamicamente a fonte Libre Baskerville (serifada).
+/// A família IBM Plex Sans (300..700) já é empacotada localmente via pubspec.yaml.
 class CarregadorFontes {
   const CarregadorFontes._();
 
@@ -32,17 +32,9 @@ class CarregadorFontes {
       }
     }
 
-    await Future.wait([
-      registrarFamilia('Libre Baskerville', const [
-        'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/librebaskerville/LibreBaskerville-Regular.ttf',
-        'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/librebaskerville/LibreBaskerville-Bold.ttf',
-      ]),
-      registrarFamilia('IBM Plex Sans', const [
-        'https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans@latest/latin-400-normal.ttf',
-        'https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans@latest/latin-500-normal.ttf',
-        'https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans@latest/latin-600-normal.ttf',
-        'https://cdn.jsdelivr.net/fontsource/fonts/ibm-plex-sans@latest/latin-700-normal.ttf',
-      ]),
+    await registrarFamilia('Libre Baskerville', const [
+      'https://cdn.jsdelivr.net/fontsource/fonts/libre-baskerville@latest/latin-400-normal.ttf',
+      'https://cdn.jsdelivr.net/fontsource/fonts/libre-baskerville@latest/latin-700-normal.ttf',
     ]);
   }
 }

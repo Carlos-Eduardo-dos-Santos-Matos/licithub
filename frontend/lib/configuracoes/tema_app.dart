@@ -76,6 +76,82 @@ class ControladorAcessibilidade extends ChangeNotifier {
 
 final ControladorAcessibilidade acessibilidadeApp = ControladorAcessibilidade();
 
+/// Paleta semântica do painel interno que se adapta ao modo claro/escuro.
+class CoresPainel {
+  final bool escuro;
+  final Color superficie;
+  final Color superficieElevada;
+  final Color borda;
+  final Color texto;
+  final Color textoSecundario;
+  final Color textoSutil;
+  final Color destaque;
+  final Color destaqueFundo;
+  final Color sucesso;
+  final Color alertaFundo;
+  final Color alertaBorda;
+  final Color alertaTexto;
+  final Color alertaIcone;
+  final Color sombra;
+
+  const CoresPainel._({
+    required this.escuro,
+    required this.superficie,
+    required this.superficieElevada,
+    required this.borda,
+    required this.texto,
+    required this.textoSecundario,
+    required this.textoSutil,
+    required this.destaque,
+    required this.destaqueFundo,
+    required this.sucesso,
+    required this.alertaFundo,
+    required this.alertaBorda,
+    required this.alertaTexto,
+    required this.alertaIcone,
+    required this.sombra,
+  });
+
+  static const CoresPainel claro = CoresPainel._(
+    escuro: false,
+    superficie: Colors.white,
+    superficieElevada: Color(0xFFF8FAFC),
+    borda: Color(0xFFE2E8F0),
+    texto: Color(0xFF0F172A),
+    textoSecundario: Color(0xFF475569),
+    textoSutil: Color(0xFF94A3B8),
+    destaque: Color(0xFF2563EB),
+    destaqueFundo: Color(0x1A2563EB),
+    sucesso: Color(0xFF059669),
+    alertaFundo: Color(0xFFFEF9C3),
+    alertaBorda: Color(0xFFFDE047),
+    alertaTexto: Color(0xFF854D0E),
+    alertaIcone: Color(0xFFCA8A04),
+    sombra: Color(0x0A000000),
+  );
+
+  static const CoresPainel noturno = CoresPainel._(
+    escuro: true,
+    superficie: Color(0xFF131C2E),
+    superficieElevada: Color(0xFF1A2540),
+    borda: Color(0xFF243049),
+    texto: Color(0xFFF1F5F9),
+    textoSecundario: Color(0xFFA9B6CA),
+    textoSutil: Color(0xFF64748B),
+    destaque: Color(0xFF60A5FA),
+    destaqueFundo: Color(0x263B82F6),
+    sucesso: Color(0xFF34D399),
+    alertaFundo: Color(0x1FF59E0B),
+    alertaBorda: Color(0x59F59E0B),
+    alertaTexto: Color(0xFFFCD34D),
+    alertaIcone: Color(0xFFFBBF24),
+    sombra: Color(0x33000000),
+  );
+
+  static CoresPainel of(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? noturno : claro;
+}
+
 /// Configurações centralizadas de tema, cores e tipografia do LicitHub.
 class TemaApp {
   const TemaApp._();
@@ -110,6 +186,25 @@ class TemaApp {
         surface: Colors.white,
         onSurface: Color(0xFF0F172A),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: Colors.white,
+        selectedColor: const Color(0xFFDBEAFE),
+        checkmarkColor: const Color(0xFF004CA3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: Color(0xFF004CA3), width: 1.2);
+          }
+          return const BorderSide(color: Color(0xFFCBD5E1), width: 1.0);
+        }),
+        labelStyle: const TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: Color(0xFF0F294A),
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: const StadiumBorder(),
+      ),
       textTheme: const TextTheme(
         bodyLarge: TextStyle(
           fontFamily: fonteSemSerifa,
@@ -131,18 +226,59 @@ class TemaApp {
       brightness: Brightness.dark,
       fontFamily: fonteSemSerifa,
       fontFamilyFallback: fallbackSemSerifa,
-      scaffoldBackgroundColor: const Color(0xFF090E1A),
-      cardColor: const Color(0xFF111827),
+      scaffoldBackgroundColor: const Color(0xFF0B1120),
+      cardColor: const Color(0xFF131C2E),
       dividerColor: const Color(0xFF1E293B),
       primaryColor: const Color(0xFF3B82F6),
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF3B82F6),
         secondary: Color(0xFF60A5FA),
-        surface: Color(0xFF111827),
+        surface: Color(0xFF131C2E),
         onSurface: Color(0xFFF8FAFC),
       ),
-      dialogTheme: const DialogThemeData(
-        backgroundColor: Color(0xFF111827),
+      popupMenuTheme: PopupMenuThemeData(
+        color: const Color(0xFF162136),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Color(0xFF283548)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFF17233B),
+        selectedColor: const Color(0xFF2563EB),
+        checkmarkColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: Color(0xFF60A5FA), width: 1.2);
+          }
+          return const BorderSide(color: Color(0xFF334155), width: 1.0);
+        }),
+        labelStyle: const TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: Color(0xFFF1F5F9),
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: const StadiumBorder(),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFF93C5FD),
+          side: const BorderSide(color: Color(0xFF334155)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xFF131C2E),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFF283548)),
+        ),
       ),
       textTheme: const TextTheme(
         bodyLarge: TextStyle(

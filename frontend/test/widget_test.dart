@@ -1,17 +1,293 @@
-// Teste de fumaca do layout principal do LicitHub
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:frontend/main.dart';
+import 'package:frontend/componentes/logo_licithub.dart';
+import 'package:frontend/componentes/menu_lateral.dart';
+import 'package:frontend/configuracoes/tema_app.dart';
+import 'package:frontend/telas/publico/tela_inicial.dart';
+import 'package:frontend/telas/publico/tela_login.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('monta o layout principal com a sidebar', (WidgetTester tester) async {
-    await tester.pumpWidget(const LicitHubApp());
-    await tester.pump();
+  testWidgets(
+    'Homepage exibe LogoLicitHub com LICITAÇÕES, imagem Hero de documentos, endereço Santos - SP e sem Telefone/Atendimento',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    expect(find.text('LicitHub'), findsOneWidget);
-    expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.text('Buscar Editais'), findsOneWidget);
-    expect(find.text('Funil'), findsOneWidget);
-    expect(find.text('Documentos'), findsOneWidget);
-  });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          initialRoute: '/',
+          routes: {
+            '/': (context) => const TelaInicial(),
+            '/login': (context) => const Scaffold(body: Text('Tela Login')),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Logo correto com subtítulo LICITAÇÕES no cabeçalho
+      final logoFinder = find.byType(LogoLicitHub);
+      expect(logoFinder, findsOneWidget);
+      expect(find.text('LICITAÇÕES'), findsOneWidget);
+
+      final logoWidget = tester.widget<LogoLicitHub>(logoFinder);
+      expect(logoWidget.primaryColor, const Color(0xFF0A2547));
+      expect(logoWidget.subtitleColor, const Color(0xFF0A2547));
+
+      // 2. Foto de fundo de documentos no Hero como AssetImage
+      final heroAssetFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/imagens/hero_documentos.jpg',
+      );
+      expect(heroAssetFinder, findsOneWidget);
+
+      // 2.5. Verifica que o botão "Serviços" rola para a seção intitulada "Serviços" (sem "Visão e valores")
+      expect(find.text('Visão e valores'), findsNothing);
+      expect(find.text('Serviços'), findsNWidgets(2));
+      await tester.tap(find.widgetWithText(TextButton, 'Serviços'));
+      await tester.pumpAndSettle();
+
+      // 3. Rola até a seção Contato para inspecionar cards e formulário
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Contato'));
+      await tester.pumpAndSettle();
+
+      // Telefone e horário de atendimento removidos
+      expect(find.text('Telefone'), findsNothing);
+      expect(find.text('(11) 0000-0000'), findsNothing);
+      expect(find.text('Atendimento'), findsNothing);
+      expect(find.text('Segunda a sexta: 9h às 18h'), findsNothing);
+      expect(find.text('São Paulo — SP, Brasil'), findsNothing);
+
+      // E-mail e novo endereço em Santos presentes
+      expect(find.text('E-mail'), findsOneWidget);
+      expect(find.text('contato@licithub.com.br'), findsOneWidget);
+      expect(find.text('Endereço'), findsOneWidget);
+      expect(find.text('Santos - SP, Brasil'), findsOneWidget);
+
+      // 4. Validação do formulário de contato (bloqueia envio vazio e aceita preenchido)
+      final botaoEnviar = find.text('Enviar mensagem');
+      await tester.ensureVisible(botaoEnviar);
+      await tester.pumpAndSettle();
+
+      await tester.tap(botaoEnviar);
+      await tester.pumpAndSettle();
+      expect(find.text('Informe seu nome completo.'), findsOneWidget);
+      expect(find.text('Informe seu e-mail.'), findsOneWidget);
+      expect(find.text('Informe o assunto da mensagem.'), findsOneWidget);
+      expect(find.text('Escreva sua mensagem.'), findsOneWidget);
+
+      final campos = find.byType(TextFormField);
+      expect(campos, findsNWidgets(4));
+      await tester.enterText(campos.at(0), 'Maria Oliveira');
+      await tester.enterText(campos.at(1), 'maria@empresa.com.br');
+      await tester.enterText(campos.at(2), 'Dúvida sobre planos');
+      await tester.enterText(campos.at(3), 'Gostaria de conhecer a plataforma.');
+
+      await tester.tap(botaoEnviar);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Mensagem enviada com sucesso! Entraremos em contato em breve.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Informe seu nome completo.'), findsNothing);
+      expect(find.text('Informe seu e-mail.'), findsNothing);
+      expect(find.text('Informe o assunto da mensagem.'), findsNothing);
+      expect(find.text('Escreva sua mensagem.'), findsNothing);
+
+      // 5. Navegação para Login funcionando
+      await tester.tap(find.text('Entrar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tela Login'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Homepage também renderiza sem overflow em viewport mobile compacto',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          home: const TelaInicial(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LogoLicitHub), findsOneWidget);
+      expect(find.text('LICITAÇÕES'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TelaLogin exibe apenas logo esquerdo, seta voltar para homepage e fluxo Gmail (redireciona para /cadastro se sem conta e loga se cadastrada)',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          initialRoute: '/login',
+          routes: {
+            '/': (context) => const Scaffold(body: Text('Homepage Destino')),
+            '/login': (routeContext) => TelaLogin(
+                  onLoginSuccess: (_) {
+                    Navigator.of(routeContext).pushReplacementNamed('/painel');
+                  },
+                ),
+            '/painel': (context) =>
+                const Scaffold(body: Text('Painel Autenticado')),
+          },
+          onGenerateRoute: (settings) {
+            if (settings.name == '/cadastro') {
+              final args = settings.arguments is Map<String, dynamic>
+                  ? settings.arguments as Map<String, dynamic>
+                  : null;
+              return MaterialPageRoute(
+                settings: settings,
+                builder: (routeContext) => TelaLogin(
+                  modoInicialCadastro: true,
+                  emailInicial: args?['email']?.toString(),
+                  nomeInicial: args?['nome']?.toString(),
+                  avisoInicial: args?['aviso']?.toString(),
+                  onLoginSuccess: (_) {
+                    Navigator.of(routeContext).pushReplacementNamed('/painel');
+                  },
+                ),
+              );
+            }
+            return null;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Apenas 1 logo (canto superior esquerdo em branco; logo direito removido)
+      final logos = find.byType(LogoLicitHub);
+      expect(logos, findsOneWidget);
+      expect(tester.widget<LogoLicitHub>(logos).primaryColor, Colors.white);
+
+      // 2. Gmail sem conta -> vai para página de criar login (/cadastro) preenchida
+      await tester.tap(find.byKey(const Key('botao_login_google')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Entrar com o Google'), findsOneWidget);
+      final campoDialog = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(campoDialog, 'ana.souza@gmail.com');
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Criar conta empresarial'), findsOneWidget);
+      expect(find.textContaining('ana.souza@gmail.com'), findsWidgets);
+
+      // 3. Testa botão minimalista de voltar para a homepage no topo direito
+      await tester.tap(find.byKey(const Key('botao_voltar_homepage')));
+      await tester.pumpAndSettle();
+      expect(find.text('Homepage Destino'), findsOneWidget);
+
+      // 4. Volta ao login, tenta Gmail novamente -> cria conta -> loga com Gmail direto no painel
+      Navigator.of(
+        tester.element(find.text('Homepage Destino')),
+      ).pushNamed('/login');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('botao_login_google')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ),
+        'ana.souza@gmail.com',
+      );
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+
+      // Na tela de cadastro, senha é o último TextField
+      final camposCadastro = find.byType(TextField);
+      await tester.enterText(camposCadastro.last, 'Senha@123');
+      await tester.tap(find.text('Criar conta e entrar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Painel Autenticado'), findsOneWidget);
+
+      // Agora no /login novamente, clicar em Continuar com Gmail para ana.souza@gmail.com entra direto!
+      Navigator.of(
+        tester.element(find.text('Painel Autenticado')),
+      ).pushReplacementNamed('/login');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('botao_login_google')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ),
+        'ana.souza@gmail.com',
+      );
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Painel Autenticado'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Todos os logos (Homepage, Login e MenuLateral) possuem exatamente o mesmo tamanho e formato',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          home: const TelaInicial(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tamanhoHomepage = tester.getSize(find.byType(LogoLicitHub));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          home: const TelaLogin(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tamanhoLogin = tester.getSize(find.byType(LogoLicitHub));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaApp.obterTemaClaro(),
+          home: Scaffold(
+            body: MenuLateral(
+              indiceSelecionado: 0,
+              exibindoDetalhes: false,
+              aoSelecionarItem: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tamanhoSidebar = tester.getSize(find.byType(LogoLicitHub));
+
+      expect(tamanhoLogin.height, equals(tamanhoHomepage.height));
+      expect(tamanhoSidebar.height, equals(tamanhoHomepage.height));
+      expect(tamanhoLogin.width, closeTo(tamanhoHomepage.width, 4.0));
+      expect(tamanhoSidebar.width, equals(tamanhoLogin.width));
+    },
+  );
 }
