@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
+using licithub_api_empresas.Disputa;
+using licithub_api_empresas.Disputa.Robo;
 using licithub_api_empresas.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
@@ -67,12 +69,19 @@ builder.Services.AddAuthorization();
 builder.Services.AddHttpClient<PncpService>(cliente =>
 {
     cliente.BaseAddress = new Uri("https://pncp.gov.br/api/consulta/");
-    cliente.Timeout = TimeSpan.FromSeconds(45);
+    cliente.Timeout = TimeSpan.FromSeconds(60);
     cliente.DefaultRequestHeaders.Add("Accept", "application/json");
     cliente.DefaultRequestHeaders.Add("User-Agent", "LicitHub/1.0");
 });
 
 builder.Services.AddSingleton<EditalRepository>();
+builder.Services.AddSingleton<DisputaEventBus>();
+builder.Services.AddSingleton<DisputaRepository>();
+builder.Services.AddSingleton<SandboxPregaoService>();
+builder.Services.AddSingleton<IPortalDisputaConnector>(sp => sp.GetRequiredService<SandboxPregaoService>());
+builder.Services.AddHostedService<SandboxPregaoHostedService>();
+builder.Services.AddSingleton<RoboRepository>();
+builder.Services.AddHostedService<RoboLancesHostedService>();
 builder.Services.AddSingleton<SincronizacaoPncpService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SincronizacaoPncpService>());
 
@@ -82,10 +91,14 @@ try
 {
     var repoInit = app.Services.GetRequiredService<EditalRepository>();
     await repoInit.GarantirTabelaDocumentosAsync();
+    var disputaInit = app.Services.GetRequiredService<DisputaRepository>();
+    await disputaInit.GarantirTabelasSandboxAsync();
+    var roboInit = app.Services.GetRequiredService<RoboRepository>();
+    await roboInit.GarantirTabelasRoboAsync();
 }
 catch (Exception ex)
 {
-    app.Logger.LogWarning(ex, "Não foi possível verificar tb_documentos_empresa na inicialização.");
+    app.Logger.LogWarning(ex, "Não foi possível verificar tabelas iniciais no MySQL.");
 }
 
 if (!app.Environment.IsDevelopment())
@@ -303,6 +316,9 @@ app.MapPut("/api/alertas-config", async (
     await repository.SalvarAlertasEmpresaAsync(sessao.Value.idEmpresa, body);
     return Results.NoContent();
 }).RequireRateLimiting("padrao");
+
+app.MapDisputaSandboxEndpoints();
+app.MapRoboLancesEndpoints();
 
 app.Run();
 

@@ -4,11 +4,13 @@ using licithub_api_usuarios.Models;
 using licithub_api_usuarios.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace licithub_api_usuarios.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[EnableRateLimiting("auth")]
 public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("registrar")]

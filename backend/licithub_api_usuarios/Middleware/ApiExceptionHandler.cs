@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,10 +13,22 @@ internal sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) :
     {
         var (status, title, detail) = exception switch
         {
-            InvalidOperationException => (
+            ArgumentException argEx => (
+                StatusCodes.Status400BadRequest,
+                "Dados inválidos",
+                argEx.Message),
+            InvalidOperationException invEx => (
                 StatusCodes.Status409Conflict,
-                "Conflito",
-                "A operação não pôde ser concluída porque os dados já existem ou estão em conflito."),
+                "Conflito de operação",
+                invEx.Message),
+            UnauthorizedAccessException => (
+                StatusCodes.Status403Forbidden,
+                "Acesso negado",
+                "Você não possui permissão para acessar este cofre empresarial."),
+            CryptographicException => (
+                StatusCodes.Status500InternalServerError,
+                "Erro de integridade criptográfica",
+                "Não foi possível verificar a autenticidade criptográfica dos dados solicitados."),
             KeyNotFoundException => (
                 StatusCodes.Status404NotFound,
                 "Não encontrado",
@@ -26,7 +39,10 @@ internal sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) :
         if (status == 0)
             return false;
 
-        logger.LogWarning(exception, "Erro de domínio tratado: {Title}", title);
+        // Nunca loga payload sensível; apenas o tipo e caminho da rota
+        logger.LogWarning("Exceção de domínio tratada ({Status} - {Title}) em {Path}",
+            status, title, httpContext.Request.Path);
+
         httpContext.Response.StatusCode = status;
         await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
         {

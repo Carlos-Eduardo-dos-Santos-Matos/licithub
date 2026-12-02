@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../componentes/cnpj_input.dart';
 import '../../componentes/ilustracoes/fundo_login_painter.dart';
 import '../../componentes/ilustracoes/logo_google_painter.dart';
 import '../../componentes/logo_licithub.dart';
 import '../../configuracoes/tema_app.dart';
+import '../../modelos/perfil_empresa_cofre.dart';
 import '../../servicos/api_servico.dart';
 
 typedef LoginPage = TelaLogin;
@@ -252,6 +254,17 @@ class _TelaLoginState extends State<TelaLogin>
         () => _mensagemFeedback = 'Informe seu nome completo para criar a conta.',
       );
       return;
+    }
+
+    if (_modoCadastro) {
+      final erroCnpj = ValidadorDocumentosBrasil.validarCnpjComMensagem(
+        _cnpjController.text,
+        obrigatorio: false,
+      );
+      if (erroCnpj != null) {
+        setState(() => _mensagemFeedback = erroCnpj);
+        return;
+      }
     }
 
     setState(() {
@@ -649,10 +662,42 @@ class _TelaLoginState extends State<TelaLogin>
               children: [
                 Expanded(
                   flex: 2,
-                  child: _buildCampo(
-                    'CNPJ (14 dígitos)',
-                    '00000000000191',
-                    _cnpjController,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'CNPJ (14 caracteres)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      CnpjInput(
+                        key: const Key('campo_cnpj_cadastro'),
+                        controller: _cnpjController,
+                        obrigatorio: false,
+                        decoration: InputDecoration(
+                          hintText: '00.000.000/0000-00',
+                          hintStyle: const TextStyle(
+                            fontSize: 13.5,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFFEEF3FA),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 12),

@@ -93,7 +93,7 @@ class _TelaRecomendacoesState extends State<TelaRecomendacoes> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Recomendações Inteligentes',
+                    'Recomendações',
                     style: TextStyle(
                       fontFamily: TemaApp.fonteSerifada,
                       fontFamilyFallback: TemaApp.fallbackSerifada,

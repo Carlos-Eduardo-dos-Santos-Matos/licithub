@@ -3,31 +3,54 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ControladorAcessibilidade extends ChangeNotifier {
   static const _kModoEscuro = 'licithub_modo_escuro';
+  static const _kTemaModo = 'licithub_tema_modo';
   static const _kEscalaFonte = 'licithub_escala_fonte';
   static const _kOcultarSensiveis = 'licithub_ocultar_sensiveis';
 
-  bool _modoEscuro = false;
+  ThemeMode _themeMode = ThemeMode.light;
   double _escalaFonte = 1.0;
   bool _ocultarDadosSensiveis = true;
 
-  bool get modoEscuro => _modoEscuro;
-  ThemeMode get themeMode => _modoEscuro ? ThemeMode.dark : ThemeMode.light;
+  bool get modoEscuro => _themeMode == ThemeMode.dark;
+  ThemeMode get themeMode => _themeMode;
   double get escalaFonte => _escalaFonte;
   bool get ocultarDadosSensiveis => _ocultarDadosSensiveis;
 
   Future<void> carregarPreferencias() async {
     final prefs = await SharedPreferences.getInstance();
-    _modoEscuro = prefs.getBool(_kModoEscuro) ?? false;
+    final modoStr = prefs.getString(_kTemaModo);
+    if (modoStr == 'dark') {
+      _themeMode = ThemeMode.dark;
+    } else if (modoStr == 'system') {
+      _themeMode = ThemeMode.system;
+    } else if (modoStr == 'light') {
+      _themeMode = ThemeMode.light;
+    } else {
+      final escuroLegado = prefs.getBool(_kModoEscuro) ?? false;
+      _themeMode = escuroLegado ? ThemeMode.dark : ThemeMode.light;
+    }
     _escalaFonte = prefs.getDouble(_kEscalaFonte) ?? 1.0;
     _ocultarDadosSensiveis = prefs.getBool(_kOcultarSensiveis) ?? true;
     notifyListeners();
   }
 
-  Future<void> alternarTema() async {
-    _modoEscuro = !_modoEscuro;
+  Future<void> definirModoTema(ThemeMode modo) async {
+    _themeMode = modo;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kModoEscuro, _modoEscuro);
+    final valor = switch (modo) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+      ThemeMode.light => 'light',
+    };
+    await prefs.setString(_kTemaModo, valor);
+    await prefs.setBool(_kModoEscuro, modo == ThemeMode.dark);
+  }
+
+  Future<void> alternarTema() async {
+    await definirModoTema(
+      _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+    );
   }
 
   Future<void> aumentarFonte() async {
@@ -41,6 +64,13 @@ class ControladorAcessibilidade extends ChangeNotifier {
   Future<void> diminuirFonte() async {
     if (_escalaFonte <= 0.9) return;
     _escalaFonte = double.parse((_escalaFonte - 0.1).toStringAsFixed(1));
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kEscalaFonte, _escalaFonte);
+  }
+
+  Future<void> redefinirFonte() async {
+    _escalaFonte = 1.0;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kEscalaFonte, _escalaFonte);
@@ -206,6 +236,13 @@ class TemaApp {
         shape: const StadiumBorder(),
       ),
       textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          fontFamily: fonteSerifada,
+          fontFamilyFallback: fallbackSerifada,
+          fontSize: 26,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF0F172A),
+        ),
         bodyLarge: TextStyle(
           fontFamily: fonteSemSerifa,
           color: Color(0xFF1E293B),
@@ -281,6 +318,13 @@ class TemaApp {
         ),
       ),
       textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          fontFamily: fonteSerifada,
+          fontFamilyFallback: fallbackSerifada,
+          fontSize: 26,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFF1F5F9),
+        ),
         bodyLarge: TextStyle(
           fontFamily: fonteSemSerifa,
           color: Color(0xFFF1F5F9),

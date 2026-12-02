@@ -234,12 +234,30 @@ class _TelaBuscarEditaisState extends State<TelaBuscarEditais> {
               ),
               if (_temFiltrosAtivos)
                 ActionChip(
+                  backgroundColor: c.escuro
+                      ? const Color(0xFFDC2626).withValues(alpha: 0.16)
+                      : const Color(0xFFFEF2F2),
+                  side: BorderSide(
+                    color: c.escuro
+                        ? const Color(0xFFEF4444).withValues(alpha: 0.45)
+                        : const Color(0xFFFCA5A5),
+                  ),
                   avatar: Icon(
                     Icons.close_rounded,
                     size: 16,
-                    color: c.textoSecundario,
+                    color: c.escuro
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFFDC2626),
                   ),
-                  label: const Text('Limpar filtros'),
+                  label: Text(
+                    'Limpar filtros',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: c.escuro
+                          ? const Color(0xFFFCA5A5)
+                          : const Color(0xFFB91C1C),
+                    ),
+                  ),
                   onPressed: _limparFiltros,
                 ),
             ],

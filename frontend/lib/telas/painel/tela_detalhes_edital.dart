@@ -9,11 +9,13 @@ typedef DetalhesEditalPage = TelaDetalhesEdital;
 class TelaDetalhesEdital extends StatefulWidget {
   final Edital edital;
   final VoidCallback onBack;
+  final ValueChanged<Edital>? onSimularDisputa;
 
   const TelaDetalhesEdital({
     super.key,
     required this.edital,
     required this.onBack,
+    this.onSimularDisputa,
   });
 
   @override
@@ -463,6 +465,39 @@ class _TelaDetalhesEditalState extends State<TelaDetalhesEdital> {
                               ),
                             ),
                           ),
+                          if (widget.onSimularDisputa != null) ...[
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                key: const Key('botao_simular_disputa_detalhes'),
+                                onPressed: () =>
+                                    widget.onSimularDisputa!(edital),
+                                icon: const Icon(
+                                  Icons.gavel_rounded,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Simular Pregão (Sandbox)',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF004CA3),
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 18,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -30,6 +30,8 @@ class SessaoUsuario {
   static String cnpjEmpresa = '00000000000191';
   static String telefoneContato = '';
   static String? fotoPerfilBase64;
+  static bool onboardingConcluido = true;
+  static bool ehAdmin = false;
 
   static const _kAccessToken = 'licithub_access_token';
   static const _kRefreshToken = 'licithub_refresh_token';
@@ -39,9 +41,16 @@ class SessaoUsuario {
   static const _kCnpjEmpresa = 'licithub_cnpj_empresa';
   static const _kTelefoneContato = 'licithub_telefone_contato';
   static const _kFotoPerfil = 'licithub_foto_perfil';
+  static const _kOnboardingConcluido = 'licithub_onboarding_concluido';
+  static const _kEhAdmin = 'licithub_eh_admin';
 
   static bool get estaAutenticado =>
       accessToken != null && accessToken!.isNotEmpty;
+
+  /// Retorna `true` quando um cliente recém-cadastrado ainda precisa concluir
+  /// o espaço obrigatório de perfilamento empresarial antes de acessar o painel.
+  static bool get precisaOnboarding =>
+      estaAutenticado && !ehAdmin && !onboardingConcluido;
 
   static Map<String, String> get headersAutenticados => {
         'Content-Type': 'application/json',
@@ -61,6 +70,8 @@ class SessaoUsuario {
     await prefs.setString(_kRazaoSocial, razaoSocial);
     await prefs.setString(_kCnpjEmpresa, cnpjEmpresa);
     await prefs.setString(_kTelefoneContato, telefoneContato);
+    await prefs.setBool(_kOnboardingConcluido, onboardingConcluido);
+    await prefs.setBool(_kEhAdmin, ehAdmin);
 
     if (fotoPerfilBase64 != null && fotoPerfilBase64!.isNotEmpty) {
       await prefs.setString(_kFotoPerfil, fotoPerfilBase64!);
@@ -79,6 +90,11 @@ class SessaoUsuario {
     cnpjEmpresa = prefs.getString(_kCnpjEmpresa) ?? '00000000000191';
     telefoneContato = prefs.getString(_kTelefoneContato) ?? '';
     fotoPerfilBase64 = prefs.getString(_kFotoPerfil);
+    ehAdmin = prefs.getBool(_kEhAdmin) ??
+        (emailUsuario.trim().toLowerCase() == 'admin@licithub.com');
+    onboardingConcluido = ehAdmin
+        ? true
+        : (prefs.getBool(_kOnboardingConcluido) ?? true);
   }
 
   static Future<void> limpar() async {
@@ -91,6 +107,8 @@ class SessaoUsuario {
     cnpjEmpresa = '00000000000191';
     telefoneContato = '';
     fotoPerfilBase64 = null;
+    onboardingConcluido = true;
+    ehAdmin = false;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kAccessToken);
@@ -101,6 +119,42 @@ class SessaoUsuario {
     await prefs.remove(_kCnpjEmpresa);
     await prefs.remove(_kTelefoneContato);
     await prefs.remove(_kFotoPerfil);
+    await prefs.remove(_kOnboardingConcluido);
+    await prefs.remove(_kEhAdmin);
+  }
+
+  static Future<void> marcarOnboardingContaLocalConcluido({
+    String? razaoSocial,
+    String? cnpj,
+    String? porte,
+  }) async {
+    final emailNorm = emailUsuario.trim().toLowerCase();
+    if (emailNorm.isEmpty) return;
+    final contas = await _carregarContasLocais();
+    final atual = contas[emailNorm];
+    if (atual is Map<String, dynamic>) {
+      atual['onboardingConcluido'] = true;
+      if (razaoSocial != null && razaoSocial.isNotEmpty) {
+        atual['razaoSocial'] = razaoSocial;
+      }
+      if (cnpj != null && cnpj.isNotEmpty) {
+        atual['cnpj'] = cnpj;
+      }
+      if (porte != null && porte.isNotEmpty) {
+        atual['porte'] = porte;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kContasLocais, jsonEncode(contas));
+    }
+  }
+
+  static Future<void> removerContaLocal(String email) async {
+    final emailNorm = email.trim().toLowerCase();
+    final contas = await _carregarContasLocais();
+    if (contas.remove(emailNorm) != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kContasLocais, jsonEncode(contas));
+    }
   }
 }
 
@@ -128,6 +182,7 @@ Future<void> _salvarContaLocal({
   String? cnpj,
   String? razaoSocial,
   String? porte,
+  bool onboardingConcluido = false,
 }) async {
   final prefs = await SharedPreferences.getInstance();
   final contas = await _carregarContasLocais();
@@ -138,28 +193,52 @@ Future<void> _salvarContaLocal({
     'senha': senha,
     'cnpj': (cnpj != null && cnpj.trim().isNotEmpty)
         ? cnpj.trim()
-        : '00000000000191',
+        : '',
     'razaoSocial': (razaoSocial != null && razaoSocial.trim().isNotEmpty)
         ? razaoSocial.trim()
         : '${nome.trim()} LTDA',
     'porte': porte ?? 'EPP',
+    'onboardingConcluido': onboardingConcluido,
   };
   await prefs.setString(_kContasLocais, jsonEncode(contas));
 }
 
 Future<void> _aplicarSessaoLocal(Map<String, dynamic> conta) async {
+  final emailNorm = (conta['email']?.toString() ?? '').trim().toLowerCase();
+  final isAdm = emailNorm == 'admin@licithub.com';
+
   SessaoUsuario.accessToken =
       'local-jwt-${DateTime.now().millisecondsSinceEpoch}';
   SessaoUsuario.refreshToken =
       'local-refresh-${DateTime.now().millisecondsSinceEpoch}';
-  SessaoUsuario.emailUsuario = conta['email']?.toString() ?? '';
+  SessaoUsuario.emailUsuario = emailNorm;
   SessaoUsuario.nomeUsuario =
       conta['nome']?.toString() ?? SessaoUsuario.emailUsuario;
   SessaoUsuario.razaoSocial =
       conta['razaoSocial']?.toString() ?? 'LicitHub Admin LTDA';
   SessaoUsuario.cnpjEmpresa =
-      conta['cnpj']?.toString() ?? '00000000000191';
+      conta['cnpj']?.toString() ?? (isAdm ? '00000000000191' : '');
+  SessaoUsuario.ehAdmin = isAdm;
+  SessaoUsuario.onboardingConcluido =
+      isAdm ? true : (conta['onboardingConcluido'] == true);
   await SessaoUsuario.salvarSessao();
+}
+
+void _aplicarPerfilMeRemoto(RegistroJson perfil, String emailNorm) {
+  final isAdm =
+      perfil['ehAdmin'] == true || emailNorm == 'admin@licithub.com';
+  SessaoUsuario.nomeUsuario = perfil['nome']?.toString() ?? emailNorm;
+  SessaoUsuario.ehAdmin = isAdm;
+  SessaoUsuario.onboardingConcluido =
+      isAdm ? true : (perfil['onboardingConcluido'] == true);
+  if (perfil['razaoSocial'] != null &&
+      perfil['razaoSocial'].toString().trim().isNotEmpty) {
+    SessaoUsuario.razaoSocial = perfil['razaoSocial'].toString().trim();
+  }
+  if (perfil['cnpj'] != null &&
+      perfil['cnpj'].toString().trim().isNotEmpty) {
+    SessaoUsuario.cnpjEmpresa = perfil['cnpj'].toString().trim();
+  }
 }
 
 Future<void> autenticarUsuario({
@@ -184,6 +263,7 @@ Future<void> autenticarUsuario({
         'nome': 'Administrador LicitHub',
         'razaoSocial': 'LicitHub Admin LTDA',
         'cnpj': '00000000000191',
+        'onboardingConcluido': true,
       });
       return;
     }
@@ -208,6 +288,7 @@ Future<void> autenticarUsuario({
   SessaoUsuario.accessToken = tokens['accessToken']?.toString();
   SessaoUsuario.refreshToken = tokens['refreshToken']?.toString();
   SessaoUsuario.emailUsuario = emailNorm;
+  SessaoUsuario.ehAdmin = emailNorm == 'admin@licithub.com';
 
   final respMe = await http.get(
     Uri.parse('$apiUsuariosUrl/api/auth/me'),
@@ -216,7 +297,7 @@ Future<void> autenticarUsuario({
 
   if (respMe.statusCode == 200) {
     final perfil = jsonDecode(respMe.body) as RegistroJson;
-    SessaoUsuario.nomeUsuario = perfil['nome']?.toString() ?? emailNorm;
+    _aplicarPerfilMeRemoto(perfil, emailNorm);
   }
 
   await SessaoUsuario.salvarSessao();
@@ -251,6 +332,7 @@ Future<bool> autenticarComGoogle({
         'nome': 'Administrador LicitHub',
         'razaoSocial': 'LicitHub Admin LTDA',
         'cnpj': '00000000000191',
+        'onboardingConcluido': true,
       });
       return true;
     }
@@ -279,6 +361,7 @@ Future<bool> autenticarComGoogle({
   SessaoUsuario.accessToken = tokens['accessToken']?.toString();
   SessaoUsuario.refreshToken = tokens['refreshToken']?.toString();
   SessaoUsuario.emailUsuario = emailNorm;
+  SessaoUsuario.ehAdmin = emailNorm == 'admin@licithub.com';
 
   final respMe = await http.get(
     Uri.parse('$apiUsuariosUrl/api/auth/me'),
@@ -287,7 +370,7 @@ Future<bool> autenticarComGoogle({
 
   if (respMe.statusCode == 200) {
     final perfil = jsonDecode(respMe.body) as RegistroJson;
-    SessaoUsuario.nomeUsuario = perfil['nome']?.toString() ?? emailNorm;
+    _aplicarPerfilMeRemoto(perfil, emailNorm);
   }
 
   await SessaoUsuario.salvarSessao();
@@ -332,6 +415,7 @@ Future<void> registrarEAcessar({
       cnpj: cnpj,
       razaoSocial: razaoSocial,
       porte: porte,
+      onboardingConcluido: false,
     );
     final novasContas = await _carregarContasLocais();
     final contaCriada = novasContas[emailNorm] as Map<String, dynamic>;
@@ -347,14 +431,17 @@ Future<void> registrarEAcessar({
     throw Exception(erro);
   }
 
+  await autenticarUsuario(email: emailNorm, senha: senha);
+  if (emailNorm != 'admin@licithub.com') {
+    SessaoUsuario.onboardingConcluido = false;
+  }
   if (razaoSocial != null && razaoSocial.trim().isNotEmpty) {
     SessaoUsuario.razaoSocial = razaoSocial.trim();
   }
   if (cnpj != null && cnpj.trim().isNotEmpty) {
     SessaoUsuario.cnpjEmpresa = cnpj.trim();
   }
-
-  await autenticarUsuario(email: emailNorm, senha: senha);
+  await SessaoUsuario.salvarSessao();
 }
 
 // ============================================================================
@@ -647,29 +734,47 @@ FutureListaRegistros listarAcompanhamentosFunil({
   }
 
   final futuro = () async {
-    final response = await _requisicaoAutenticada(
-      (headers) => http.get(
-        Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
-        headers: headers,
-      ),
-    );
-
-    if (response.statusCode == 401) {
-      throw Exception(
-        'Sessão não autenticada. Entre com sua conta para carregar o funil.',
-      );
-    }
-
-    if (response.statusCode != 200) {
-      throw Exception(
-        'Erro ao carregar o funil (HTTP ${response.statusCode})',
-      );
-    }
-
-    final lista = (jsonDecode(response.body) as List<dynamic>)
-        .cast<RegistroJson>();
-
     final prefs = await SharedPreferences.getInstance();
+    ListaRegistros lista = [];
+    final token = SessaoUsuario.accessToken;
+    final sessaoLocal = token != null &&
+        (token.startsWith('local-') || token.startsWith('local_'));
+
+    if (!sessaoLocal) {
+      try {
+        final response = await _requisicaoAutenticada(
+          (headers) => http.get(
+            Uri.parse('$apiLicitacoesUrl/api/acompanhamentos'),
+            headers: headers,
+          ),
+        );
+
+        if (response.statusCode == 401) {
+          throw Exception(
+            'Sessão não autenticada. Entre com sua conta para carregar o funil.',
+          );
+        }
+
+        if (response.statusCode == 200) {
+          lista = (jsonDecode(response.body) as List<dynamic>)
+              .cast<RegistroJson>();
+        }
+      } catch (e) {
+        if (e.toString().contains('Sessão não autenticada')) rethrow;
+      }
+    }
+
+    if (lista.isEmpty) {
+      final rawSandbox = prefs.getString('licithub_funil_sandbox_cards');
+      if (rawSandbox != null && rawSandbox.isNotEmpty) {
+        try {
+          lista = (jsonDecode(rawSandbox) as List<dynamic>)
+              .map((e) => RegistroJson.from(e as Map))
+              .toList();
+        } catch (_) {}
+      }
+    }
+
     final excluidos = prefs.getStringList('licithub_funil_excluidos') ?? [];
     final overridesRaw = prefs.getString('licithub_funil_overrides');
     final overrides = overridesRaw != null

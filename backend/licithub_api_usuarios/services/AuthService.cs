@@ -8,10 +8,10 @@ using licithub_api_usuarios.Data;
 using licithub_api_usuarios.Dtos;
 using licithub_api_usuarios.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MySqlConnector;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace licithub_api_usuarios.Services;
 
@@ -29,6 +29,7 @@ public sealed class AuthService(
     ContextoBanco contexto,
     IOptions<JwtOptions> jwtOptions) : IAuthService
 {
+    private const string EmailAdminPadrao = "admin@licithub.com";
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
     public async Task<UsuarioResponse> RegistrarAsync(
@@ -42,7 +43,8 @@ public sealed class AuthService(
         var cnpjLimpo = new string((request.Cnpj ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
         if (cnpjLimpo.Length != 14)
         {
-            cnpjLimpo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString().PadLeft(14, '0')[..14];
+            // Pseudônimo operacional único provisório até o cliente preencher o Onboarding do Cofre
+            cnpjLimpo = Guid.NewGuid().ToString("N")[..14].ToUpperInvariant();
         }
 
         var razaoSocial = string.IsNullOrWhiteSpace(request.RazaoSocial)
@@ -53,6 +55,8 @@ public sealed class AuthService(
         var porte = portesValidos.Contains((request.Porte ?? "").ToUpperInvariant())
             ? request.Porte!.ToUpperInvariant()
             : "EPP";
+
+        var cofreUuid = Guid.NewGuid().ToString("D");
 
         await using var transacao = await contexto.Database.BeginTransactionAsync(cancellationToken);
 
@@ -72,16 +76,28 @@ public sealed class AuthService(
         if (conn.State != ConnectionState.Open)
             await conn.OpenAsync(cancellationToken);
 
+        // Se o CNPJ informado já existir operacionalmente, cria registro próprio provisório para isolar o novo cliente
+        await using (var cmdExisteCnpj = conn.CreateCommand())
+        {
+            cmdExisteCnpj.Transaction = (MySqlTransaction)transacao.GetDbTransaction();
+            cmdExisteCnpj.CommandText = "SELECT COUNT(*) FROM tb_empresas WHERE nr_cnpj = @Cnpj;";
+            cmdExisteCnpj.Parameters.AddWithValue("@Cnpj", cnpjLimpo);
+            if (Convert.ToInt32(await cmdExisteCnpj.ExecuteScalarAsync(cancellationToken)) > 0)
+            {
+                cnpjLimpo = Guid.NewGuid().ToString("N")[..14].ToUpperInvariant();
+            }
+        }
+
         await using var cmdEmpresa = conn.CreateCommand();
         cmdEmpresa.Transaction = (MySqlTransaction)transacao.GetDbTransaction();
         cmdEmpresa.CommandText = @"
-            INSERT INTO tb_empresas (nr_cnpj, nm_razao_social, tp_porte)
-            VALUES (@Cnpj, @RazaoSocial, @Porte)
-            ON DUPLICATE KEY UPDATE nm_razao_social = VALUES(nm_razao_social);
-            SELECT id_empresa FROM tb_empresas WHERE nr_cnpj = @Cnpj LIMIT 1;";
+            INSERT INTO tb_empresas (nr_cnpj, nm_razao_social, tp_porte, cd_cofre_uuid, fl_onboarding_concluido)
+            VALUES (@Cnpj, @RazaoSocial, @Porte, @CofreUuid, 0);
+            SELECT LAST_INSERT_ID();";
         cmdEmpresa.Parameters.AddWithValue("@Cnpj", cnpjLimpo);
         cmdEmpresa.Parameters.AddWithValue("@RazaoSocial", razaoSocial);
         cmdEmpresa.Parameters.AddWithValue("@Porte", porte);
+        cmdEmpresa.Parameters.AddWithValue("@CofreUuid", cofreUuid);
 
         var idEmpresa = Convert.ToInt64(await cmdEmpresa.ExecuteScalarAsync(cancellationToken));
 
@@ -96,7 +112,15 @@ public sealed class AuthService(
         await cmdVinculo.ExecuteNonQueryAsync(cancellationToken);
 
         await transacao.CommitAsync(cancellationToken);
-        return MapearUsuario(usuario);
+
+        return new UsuarioResponse(
+            usuario.Id,
+            usuario.Nome,
+            usuario.Email,
+            OnboardingConcluido: false,
+            EhAdmin: false,
+            RazaoSocial: razaoSocial,
+            Cnpj: request.Cnpj);
     }
 
     public async Task<TokenResponse?> LoginAsync(
@@ -157,7 +181,45 @@ public sealed class AuthService(
     {
         var usuario = await contexto.Usuarios.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == usuarioId && item.Ativo, cancellationToken);
-        return usuario is null ? null : MapearUsuario(usuario);
+        if (usuario is null)
+            return null;
+
+        var ehAdmin = string.Equals(usuario.Email, EmailAdminPadrao, StringComparison.OrdinalIgnoreCase);
+        var onboardingConcluido = ehAdmin;
+        string? razaoSocial = null;
+        string? cnpj = null;
+
+        var vinculo = await contexto.UsuariosEmpresas.AsNoTracking()
+            .FirstOrDefaultAsync(v => v.IdUsuario == usuario.Id && v.StatusVinculo == "ATIVO", cancellationToken);
+
+        if (vinculo is not null)
+        {
+            var conn = (MySqlConnection)contexto.Database.GetDbConnection();
+            if (conn.State != ConnectionState.Open)
+                await conn.OpenAsync(cancellationToken);
+
+            await using var cmd = new MySqlCommand(
+                "SELECT nm_razao_social, nr_cnpj, fl_onboarding_concluido FROM tb_empresas WHERE id_empresa = @IdEmpresa LIMIT 1;",
+                conn);
+            cmd.Parameters.AddWithValue("@IdEmpresa", vinculo.IdEmpresa);
+
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                razaoSocial = reader.IsDBNull(0) ? null : reader.GetString(0);
+                cnpj = reader.IsDBNull(1) ? null : reader.GetString(1);
+                onboardingConcluido = ehAdmin || (!reader.IsDBNull(2) && reader.GetBoolean(2));
+            }
+        }
+
+        return new UsuarioResponse(
+            usuario.Id,
+            usuario.Nome,
+            usuario.Email,
+            onboardingConcluido,
+            ehAdmin,
+            razaoSocial,
+            cnpj);
     }
 
     private async Task<TokenResponse> CriarTokensAsync(Usuario usuario, CancellationToken cancellationToken)
@@ -207,7 +269,4 @@ public sealed class AuthService(
 
     private static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-
-    private static UsuarioResponse MapearUsuario(Usuario usuario) =>
-        new(usuario.Id, usuario.Nome, usuario.Email);
 }

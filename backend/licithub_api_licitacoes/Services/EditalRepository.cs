@@ -656,6 +656,14 @@ public class EditalRepository
         string palavras = "Tecnologia da Informação, Software, Cloud";
         string faixa = "ACIMA_100K";
         var modalidades = new List<string> { "Pregão", "Dispensa" };
+        string? palavrasNegativas = null;
+        List<string>? esferas = null;
+        List<string>? cnaes = null;
+        string? porte = null;
+        decimal? vlMin = null;
+        decimal? vlMax = null;
+        bool atuacaoNacional = ufs.Count >= 27;
+        bool beneficioMeEpp = true;
         bool temFiltroSalvo = false;
 
         using (var cmdFiltro = new MySqlCommand(@"
@@ -670,17 +678,45 @@ public class EditalRepository
             {
                 temFiltroSalvo = true;
                 var raw = r.IsDBNull(0) ? "" : r.GetString(0);
-                var partes = raw.Split("||MODS:", 2);
-                palavras = partes[0];
-                if (partes.Length > 1 && !string.IsNullOrWhiteSpace(partes[1]))
+                var partesMeta = raw.Split("||META:", 2);
+                var baseSemMeta = partesMeta[0];
+
+                var partesMods = baseSemMeta.Split("||MODS:", 2);
+                palavras = partesMods[0];
+                if (partesMods.Length > 1 && !string.IsNullOrWhiteSpace(partesMods[1]))
                 {
-                    modalidades = partes[1]
+                    modalidades = partesMods[1]
                         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .ToList();
                 }
 
-                decimal? vlMin = r.IsDBNull(1) ? null : r.GetDecimal(1);
-                decimal? vlMax = r.IsDBNull(2) ? null : r.GetDecimal(2);
+                if (partesMeta.Length > 1 && !string.IsNullOrWhiteSpace(partesMeta[1]))
+                {
+                    try
+                    {
+                        using var docMeta = JsonDocument.Parse(partesMeta[1]);
+                        var root = docMeta.RootElement;
+                        if (root.TryGetProperty("neg", out var pNeg))
+                            palavrasNegativas = pNeg.GetString();
+                        if (root.TryGetProperty("porte", out var pPorte))
+                            porte = pPorte.GetString();
+                        if (root.TryGetProperty("nac", out var pNac) && pNac.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            atuacaoNacional = pNac.GetBoolean();
+                        if (root.TryGetProperty("meEpp", out var pMe) && pMe.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            beneficioMeEpp = pMe.GetBoolean();
+                        if (root.TryGetProperty("esf", out var pEsf) && pEsf.ValueKind == JsonValueKind.Array)
+                            esferas = pEsf.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
+                        if (root.TryGetProperty("cnaes", out var pCnaes) && pCnaes.ValueKind == JsonValueKind.Array)
+                            cnaes = pCnaes.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
+                    }
+                    catch
+                    {
+                        // Caso truncado ou legado, ignora metadados estendidos com segurança
+                    }
+                }
+
+                vlMin = r.IsDBNull(1) ? null : r.GetDecimal(1);
+                vlMax = r.IsDBNull(2) ? null : r.GetDecimal(2);
                 faixa = (vlMin, vlMax) switch
                 {
                     (>= 500000m, _) => "ACIMA_500K",
@@ -698,7 +734,15 @@ public class EditalRepository
             ufs.Count > 0 ? ufs : ["SP"],
             palavras,
             faixa,
-            modalidades);
+            modalidades,
+            palavrasNegativas,
+            esferas,
+            cnaes,
+            porte,
+            vlMin,
+            vlMax,
+            atuacaoNacional,
+            beneficioMeEpp);
     }
 
     public async Task SalvarPerfilEmpresaAsync(long idEmpresa, PerfilLicitacoesDto dto)
@@ -714,25 +758,40 @@ public class EditalRepository
             await cmdLimpar.ExecuteNonQueryAsync();
         }
 
-        foreach (var uf in (dto.Ufs ?? []).Select(NormalizarUf).Where(u => u is not null).Distinct())
+        var ufsAlvo = dto.AtuacaoNacional
+            ? UfsValidas.ToList()
+            : (dto.Ufs ?? []).Select(NormalizarUf).Where(u => u is not null).Select(u => u!).Distinct().ToList();
+
+        foreach (var uf in ufsAlvo)
         {
             using var cmdInsUf = new MySqlCommand(
                 "INSERT INTO tb_empresas_regioes (id_empresa, sg_uf) VALUES (@IdEmpresa, @Uf)", conexao, tx);
             cmdInsUf.Parameters.AddWithValue("@IdEmpresa", idEmpresa);
-            cmdInsUf.Parameters.AddWithValue("@Uf", uf!);
+            cmdInsUf.Parameters.AddWithValue("@Uf", uf);
             await cmdInsUf.ExecuteNonQueryAsync();
         }
 
-        (decimal? vlMin, decimal? vlMax) = dto.FaixaValor switch
-        {
-            "ATE_100K" => ((decimal?)null, (decimal?)100000m),
-            "ACIMA_100K" => ((decimal?)100000m, (decimal?)null),
-            "ACIMA_500K" => ((decimal?)500000m, (decimal?)null),
-            _ => ((decimal?)null, (decimal?)null)
-        };
+        (decimal? vlMin, decimal? vlMax) = (dto.ValorMinimo.HasValue || dto.ValorMaximo.HasValue)
+            ? (dto.ValorMinimo, dto.ValorMaximo)
+            : dto.FaixaValor switch
+            {
+                "ATE_100K" => ((decimal?)null, (decimal?)100000m),
+                "ACIMA_100K" => ((decimal?)100000m, (decimal?)null),
+                "ACIMA_500K" => ((decimal?)500000m, (decimal?)null),
+                _ => ((decimal?)null, (decimal?)null)
+            };
 
         var mods = string.Join(",", dto.Modalidades ?? []);
-        var palavrasSerializadas = Truncar($"{dto.PalavrasChave ?? ""}||MODS:{mods}", 500);
+        var meta = JsonSerializer.Serialize(new
+        {
+            neg = dto.PalavrasNegativas ?? "",
+            esf = dto.Esferas ?? [],
+            cnaes = dto.Cnaes ?? [],
+            porte = dto.Porte ?? "EPP",
+            nac = dto.AtuacaoNacional,
+            meEpp = dto.BeneficioMeEpp
+        });
+        var palavrasSerializadas = Truncar($"{dto.PalavrasChave ?? ""}||MODS:{mods}||META:{meta}", 500);
 
         using (var cmdDelFiltro = new MySqlCommand(
             "DELETE FROM tb_filtros_alertas WHERE id_empresa = @IdEmpresa AND nm_filtro = 'PERFIL_PRINCIPAL'", conexao, tx))
@@ -1020,7 +1079,15 @@ public record PerfilLicitacoesDto(
     List<string> Ufs,
     string PalavrasChave,
     string FaixaValor,
-    List<string> Modalidades);
+    List<string> Modalidades,
+    string? PalavrasNegativas = null,
+    List<string>? Esferas = null,
+    List<string>? Cnaes = null,
+    string? Porte = null,
+    decimal? ValorMinimo = null,
+    decimal? ValorMaximo = null,
+    bool AtuacaoNacional = false,
+    bool BeneficioMeEpp = true);
 
 public record AlertasConfigDto(
     bool CertidoesVencendo,

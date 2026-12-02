@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../componentes/page_header.dart';
+import '../../modelos/edital.dart';
 import '../../servicos/api_servico.dart';
 import '../../servicos/formatadores.dart';
 
@@ -7,7 +12,9 @@ typedef DragTargetFunil = DragTarget<RegistroJson>;
 typedef DraggableFunil = Draggable<RegistroJson>;
 
 class TelaFunil extends StatefulWidget {
-  const TelaFunil({super.key});
+  final ValueChanged<Edital>? onSimularDisputa;
+
+  const TelaFunil({super.key, this.onSimularDisputa});
 
   @override
   State<TelaFunil> createState() => _TelaFunilState();
@@ -17,6 +24,14 @@ class _TelaFunilState extends State<TelaFunil> {
   bool _carregando = true;
   String? _erro;
   ListaRegistros _cards = [];
+
+  final ScrollController _scrollHorizontalCtrl = ScrollController();
+  final GlobalKey _boardViewportKey = GlobalKey();
+  late final Map<String, GlobalKey> _colunaKeys = {
+    for (final etapa in _etapas) etapa['chave'] as String: GlobalKey(),
+  };
+  Timer? _autoScrollTimer;
+  int _direcaoAutoScroll = 0; // -1 esquerda, 0 parado, 1 direita
 
   static const ListaRegistros _etapas = [
     {
@@ -55,6 +70,98 @@ class _TelaFunilState extends State<TelaFunil> {
   void initState() {
     super.initState();
     _carregarFunil();
+  }
+
+  @override
+  void dispose() {
+    _pararAutoScroll();
+    _scrollHorizontalCtrl.dispose();
+    super.dispose();
+  }
+
+  void _rolarParaEtapa(String chave) {
+    final ctx = _colunaKeys[chave]?.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      alignment: 0.1,
+    );
+  }
+
+  void _tratarScrollComShift(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (!HardwareKeyboard.instance.isShiftPressed) return;
+    if (!_scrollHorizontalCtrl.hasClients) return;
+
+    final delta = event.scrollDelta.dy != 0
+        ? event.scrollDelta.dy
+        : event.scrollDelta.dx;
+    final destino = (_scrollHorizontalCtrl.offset + delta).clamp(
+      0.0,
+      _scrollHorizontalCtrl.position.maxScrollExtent,
+    );
+    _scrollHorizontalCtrl.jumpTo(destino);
+  }
+
+  void _atualizarAutoScroll(Offset globalPos) {
+    final box =
+        _boardViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !_scrollHorizontalCtrl.hasClients) {
+      _pararAutoScroll();
+      return;
+    }
+
+    final topLeft = box.localToGlobal(Offset.zero);
+    final leftEdge = topLeft.dx;
+    final rightEdge = topLeft.dx + box.size.width;
+    const zonaBorda = 60.0;
+
+    int novaDirecao = 0;
+    if (globalPos.dx <= leftEdge + zonaBorda) {
+      novaDirecao = -1;
+    } else if (globalPos.dx >= rightEdge - zonaBorda) {
+      novaDirecao = 1;
+    }
+
+    if (novaDirecao == 0) {
+      _pararAutoScroll();
+      return;
+    }
+
+    if (_direcaoAutoScroll == novaDirecao && _autoScrollTimer != null) {
+      return;
+    }
+
+    _direcaoAutoScroll = novaDirecao;
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (_) {
+        if (!mounted || !_scrollHorizontalCtrl.hasClients) {
+          _pararAutoScroll();
+          return;
+        }
+        final passo = _direcaoAutoScroll * 28.0;
+        final destino = (_scrollHorizontalCtrl.offset + passo).clamp(
+          0.0,
+          _scrollHorizontalCtrl.position.maxScrollExtent,
+        );
+        if ((destino - _scrollHorizontalCtrl.offset).abs() < 0.5) return;
+        _scrollHorizontalCtrl.animateTo(
+          destino,
+          duration: const Duration(milliseconds: 70),
+          curve: Curves.linear,
+        );
+      },
+    );
+  }
+
+  void _pararAutoScroll() {
+    _direcaoAutoScroll = 0;
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
   }
 
   Future<void> _carregarFunil() async {
@@ -153,35 +260,18 @@ class _TelaFunilState extends State<TelaFunil> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final corTexto = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final corSub = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final largura = MediaQuery.of(context).size.width;
 
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(largura < 760 ? 20.0 : 36.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Funil de Disputas',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: corTexto,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Arraste os cards livremente entre etapas ou use o menu de 3 pontinhos para mover e excluir.',
-                    style: TextStyle(fontSize: 13.5, color: corSub),
-                  ),
-                ],
-              ),
-              const Spacer(),
+          PageHeader(
+            title: 'Funil de Disputas',
+            subtitle:
+                'Arraste os cards livremente entre etapas ou use o menu de 3 pontinhos para mover e excluir.',
+            actions: [
               OutlinedButton.icon(
                 onPressed: _carregando ? null : _carregarFunil,
                 icon: const Icon(Icons.refresh, size: 18),
@@ -189,7 +279,50 @@ class _TelaFunilState extends State<TelaFunil> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
+          if (!_carregando && _erro == null) ...[
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: _etapas.map((etapa) {
+                final chave = etapa['chave'] as String;
+                final titulo = etapa['titulo'] as String;
+                final corEtapa = etapa['cor'] as Color;
+                final count = _cards
+                    .where((c) => _normalizarStatus(c['status']) == chave)
+                    .length;
+                final ativo = count > 0;
+
+                return ActionChip(
+                  key: Key('chip_resumo_funil_$chave'),
+                  backgroundColor:
+                      ativo ? corEtapa.withValues(alpha: 0.12) : null,
+                  side: ativo ? BorderSide(color: corEtapa) : null,
+                  avatar: ativo
+                      ? Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: corEtapa,
+                            shape: BoxShape.circle,
+                          ),
+                        )
+                      : null,
+                  label: Text(
+                    '$titulo ($count)',
+                    style: ativo
+                        ? TextStyle(
+                            color: corEtapa,
+                            fontWeight: FontWeight.w700,
+                          )
+                        : null,
+                  ),
+                  onPressed: () => _rolarParaEtapa(chave),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (_carregando)
             const Expanded(child: Center(child: CircularProgressIndicator()))
           else if (_erro != null)
@@ -203,26 +336,40 @@ class _TelaFunilState extends State<TelaFunil> {
             )
           else
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _etapas.map((etapa) {
-                    final chave = etapa['chave'] as String;
-                    final titulo = etapa['titulo'] as String;
-                    final cor = etapa['cor'] as Color;
-                    final itensColuna = _cards
-                        .where((c) => _normalizarStatus(c['status']) == chave)
-                        .toList();
+              child: Listener(
+                key: _boardViewportKey,
+                onPointerSignal: _tratarScrollComShift,
+                child: Scrollbar(
+                  controller: _scrollHorizontalCtrl,
+                  thumbVisibility: true,
+                  trackVisibility: true,
+                  interactive: true,
+                  child: SingleChildScrollView(
+                    controller: _scrollHorizontalCtrl,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _etapas.map((etapa) {
+                        final chave = etapa['chave'] as String;
+                        final titulo = etapa['titulo'] as String;
+                        final cor = etapa['cor'] as Color;
+                        final itensColuna = _cards
+                            .where(
+                              (c) => _normalizarStatus(c['status']) == chave,
+                            )
+                            .toList();
 
-                    return _buildColunaKanban(
-                      chave: chave,
-                      titulo: titulo,
-                      cor: cor,
-                      itens: itensColuna,
-                      isDark: isDark,
-                    );
-                  }).toList(),
+                        return _buildColunaKanban(
+                          chave: chave,
+                          titulo: titulo,
+                          cor: cor,
+                          itens: itensColuna,
+                          isDark: isDark,
+                        );
+                      }).toList(),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -244,12 +391,16 @@ class _TelaFunilState extends State<TelaFunil> {
         isDark ? const Color(0xFF243049) : const Color(0xFFD6E0EE);
 
     return DragTargetFunil(
+      key: _colunaKeys[chave],
       onWillAcceptWithDetails: (_) => true,
-      onAcceptWithDetails: (details) => _moverCard(details.data, chave),
+      onAcceptWithDetails: (details) {
+        _pararAutoScroll();
+        _moverCard(details.data, chave);
+      },
       builder: (context, candidateData, _) {
         final destacando = candidateData.isNotEmpty;
         return Container(
-          width: 295,
+          width: 280,
           margin: const EdgeInsets.only(right: 16),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -335,10 +486,14 @@ class _TelaFunilState extends State<TelaFunil> {
     final widgetCard = _buildCardVisual(card, isDark);
     return DraggableFunil(
       data: card,
+      onDragUpdate: (details) => _atualizarAutoScroll(details.globalPosition),
+      onDragEnd: (_) => _pararAutoScroll(),
+      onDraggableCanceled: (_, _) => _pararAutoScroll(),
+      onDragCompleted: _pararAutoScroll,
       feedback: Material(
         elevation: 6,
         borderRadius: BorderRadius.circular(10),
-        child: SizedBox(width: 270, child: widgetCard),
+        child: SizedBox(width: 256, child: widgetCard),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: widgetCard),
       child: widgetCard,
@@ -397,11 +552,58 @@ class _TelaFunilState extends State<TelaFunil> {
                 onSelected: (opcao) {
                   if (opcao == 'EXCLUIR') {
                     _confirmarExclusao(card);
+                  } else if (opcao == 'SIMULAR_SANDBOX') {
+                    final valorNum = (valor is num) ? valor.toDouble() : 0.0;
+                    final idLic = int.tryParse(
+                          (card['idLicitacao'] ?? card['id'] ?? '0').toString(),
+                        ) ??
+                        0;
+                    widget.onSimularDisputa?.call(
+                      Edital(
+                        id: idLic,
+                        numeroControlePncp:
+                            (card['numeroControlePncp'] ?? '').toString(),
+                        titulo: (card['modalidade'] ??
+                                card['titulo'] ??
+                                'Pregão Eletrônico')
+                            .toString(),
+                        orgao: orgao,
+                        objeto: objeto,
+                        valorEstimado: valorNum,
+                        valor: valorFormatado,
+                        uf: uf,
+                        dataEncerramento: card['dataEncerramentoProposta']
+                            ?.toString(),
+                      ),
+                    );
                   } else {
                     _moverCard(card, opcao);
                   }
                 },
                 itemBuilder: (context) => [
+                  if (widget.onSimularDisputa != null) ...[
+                    const PopupMenuItem<String>(
+                      value: 'SIMULAR_SANDBOX',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.gavel_rounded,
+                            size: 18,
+                            color: Color(0xFF004CA3),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Disputar',
+                            style: TextStyle(
+                              color: Color(0xFF004CA3),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                  ],
                   ..._etapas.map(
                     (e) => PopupMenuItem<String>(
                       value: e['chave'] as String,

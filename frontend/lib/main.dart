@@ -2,14 +2,25 @@ import 'package:flutter/material.dart';
 import 'configuracoes/carregador_fontes.dart';
 import 'configuracoes/tema_app.dart';
 import 'servicos/api_servico.dart';
+import 'telas/onboarding/tela_onboarding_empresa.dart';
 import 'telas/painel/layout_principal.dart';
 import 'telas/publico/tela_inicial.dart';
 import 'telas/publico/tela_login.dart';
 
 export 'configuracoes/tema_app.dart';
+export 'modelos/disputa_modelos.dart';
 export 'modelos/edital.dart';
+export 'modelos/perfil_empresa_cofre.dart';
+export 'modelos/robo_lances_modelos.dart';
 export 'servicos/api_servico.dart';
+export 'servicos/cofre_servico.dart';
+export 'servicos/disputa_sandbox_servico.dart';
 export 'servicos/formatadores.dart';
+export 'servicos/robo_lances_servico.dart';
+export 'telas/onboarding/tela_onboarding_empresa.dart';
+export 'telas/painel/disputa/painel_robo_disputa.dart';
+export 'telas/painel/disputa/tela_central_disputas.dart';
+export 'telas/painel/disputa/tela_sala_disputa.dart';
 export 'telas/painel/layout_principal.dart';
 export 'telas/painel/tela_buscar_editais.dart';
 export 'telas/painel/tela_dashboard.dart';
@@ -47,15 +58,34 @@ class _LicitHubAppState extends State<LicitHubApp> {
     }
   }
 
+  String _rotaDestinoPosLogin() =>
+      SessaoUsuario.precisaOnboarding ? '/onboarding' : '/painel';
+
   Widget _construirRotaProtegida(BuildContext routeContext) {
-    if (SessaoUsuario.estaAutenticado) {
-      return const LayoutPrincipal();
+    if (!SessaoUsuario.estaAutenticado) {
+      return TelaLogin(
+        onLoginSuccess: (_) {
+          Navigator.of(routeContext)
+              .pushReplacementNamed(_rotaDestinoPosLogin());
+        },
+      );
     }
-    return TelaLogin(
-      onLoginSuccess: (_) {
-        Navigator.of(routeContext).pushReplacementNamed('/painel');
-      },
-    );
+    if (SessaoUsuario.precisaOnboarding) {
+      return const TelaOnboardingEmpresa();
+    }
+    return const LayoutPrincipal();
+  }
+
+  Widget _construirRotaOnboarding(BuildContext routeContext, {bool edicao = false}) {
+    if (!SessaoUsuario.estaAutenticado) {
+      return TelaLogin(
+        onLoginSuccess: (_) {
+          Navigator.of(routeContext)
+              .pushReplacementNamed(_rotaDestinoPosLogin());
+        },
+      );
+    }
+    return TelaOnboardingEmpresa(modoEdicaoPainel: edicao);
   }
 
   PageRoute<T> _criarRotaAnimada<T>({
@@ -123,7 +153,7 @@ class _LicitHubAppState extends State<LicitHubApp> {
                   builder: (routeContext) => TelaLogin(
                     onLoginSuccess: (_) {
                       Navigator.of(routeContext)
-                          .pushReplacementNamed('/painel');
+                          .pushReplacementNamed(_rotaDestinoPosLogin());
                     },
                   ),
                 );
@@ -140,9 +170,16 @@ class _LicitHubAppState extends State<LicitHubApp> {
                     avisoInicial: args?['aviso']?.toString(),
                     onLoginSuccess: (_) {
                       Navigator.of(routeContext)
-                          .pushReplacementNamed('/painel');
+                          .pushReplacementNamed(_rotaDestinoPosLogin());
                     },
                   ),
+                );
+              case '/onboarding':
+                final edicao = settings.arguments == true;
+                return _criarRotaAnimada(
+                  settings: settings,
+                  builder: (routeContext) =>
+                      _construirRotaOnboarding(routeContext, edicao: edicao),
                 );
               case '/painel':
               case '/dashboard':

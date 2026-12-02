@@ -31,15 +31,18 @@ CREATE TABLE tb_usuarios (
 );
 
 CREATE TABLE tb_empresas (
-  id_empresa      BIGINT       NOT NULL AUTO_INCREMENT,
-  nr_cnpj         CHAR(14)     NOT NULL COMMENT 'Sem máscara; 14 posições comportam o CNPJ alfanumérico',
-  nm_razao_social VARCHAR(200) NOT NULL,
-  nm_fantasia     VARCHAR(200) NULL,
-  tp_porte        ENUM('MEI','ME','EPP','MEDIO','GRANDE') NOT NULL,
-  dh_criacao      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  dh_exclusao     DATETIME     NULL COMMENT 'Soft delete da empresa (LGPD)',
+  id_empresa              BIGINT       NOT NULL AUTO_INCREMENT,
+  nr_cnpj                 CHAR(14)     NOT NULL COMMENT 'Sem máscara; 14 posições comportam o CNPJ alfanumérico',
+  nm_razao_social         VARCHAR(200) NOT NULL,
+  nm_fantasia             VARCHAR(200) NULL,
+  tp_porte                ENUM('MEI','ME','EPP','MEDIO','GRANDE') NOT NULL,
+  cd_cofre_uuid           CHAR(36)     NULL COMMENT 'Vínculo pseudonimizado com db_licitacoes_cofre (sem FK cruzada)',
+  fl_onboarding_concluido TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '0 = bloqueado na tela de onboarding empresarial',
+  dh_criacao              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  dh_exclusao             DATETIME     NULL COMMENT 'Soft delete da empresa (LGPD)',
   PRIMARY KEY (id_empresa),
   UNIQUE KEY uq_empresas_cnpj (nr_cnpj),
+  UNIQUE KEY uq_empresas_cofre_uuid (cd_cofre_uuid),
   CONSTRAINT ck_empresas_cnpj CHECK (nr_cnpj REGEXP '^[0-9A-Za-z]{14}$')
 );
 

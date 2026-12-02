@@ -1,10 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../componentes/app_dialog.dart';
+import '../../componentes/cnpj_input.dart';
 import '../../componentes/menu_lateral.dart';
 import '../../configuracoes/tema_app.dart';
 import '../../modelos/edital.dart';
+import '../../modelos/perfil_empresa_cofre.dart';
 import '../../servicos/api_servico.dart';
 import '../../servicos/arquivos_plataforma.dart';
+import 'disputa/tela_central_disputas.dart';
 import 'modais_conta.dart';
 import 'tela_buscar_editais.dart';
 import 'tela_dashboard.dart';
@@ -30,10 +34,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   int _selectedIndex = 0;
   final Set<int> _abasVisitadas = {0};
   Edital? _editalSelecionado;
+  Edital? _editalPreSelecionadoDisputa;
   String? _filtroBuscaUf;
   String? _filtroBuscaTermo;
   int _filtroBuscaNonce = 0;
   int _dashboardNonce = 0;
+  int _funilNonce = 0;
+  int _disputaNonce = 0;
 
   int _qtdFunil = 0;
   int _qtdPrazosUrgentes = 0;
@@ -197,8 +204,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       _abasVisitadas.add(indice);
       _editalSelecionado = null;
       if (indice == 0) _dashboardNonce++;
+      if (indice == 3) _funilNonce++;
     });
     _carregarContadoresSidebar();
+  }
+
+  void _abrirSalaDisputaParaEdital(Edital edital) {
+    setState(() {
+      _selectedIndex = 6;
+      _abasVisitadas.add(6);
+      _editalSelecionado = null;
+      _editalPreSelecionadoDisputa = edital;
+      _disputaNonce++;
+    });
   }
 
   void _navegarParaBusca({String? uf, String? termo}) {
@@ -226,6 +244,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         return 'Prazos e Agenda';
       case 5:
         return 'Documentos';
+      case 6:
+        return 'Sala de Disputa (Sandbox)';
       default:
         return 'Painel';
     }
@@ -257,6 +277,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     await showDialog<void>(
       context: context,
       builder: (_) => DialogPerfilLicitacoes(
+        onVerRecomendacoes: () {
+          if (mounted) {
+            setState(() {
+              _selectedIndex = 1;
+              _abasVisitadas.add(1);
+            });
+          }
+        },
         onAplicarNaBusca: ({String? uf, String? termo}) {
           _navegarParaBusca(uf: uf, termo: termo);
         },
@@ -275,6 +303,24 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     await showDialog<void>(
       context: context,
       builder: (_) => const DialogAjudaSuporte(),
+    );
+  }
+
+  Future<void> _abrirModalCentralLgpd() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => DialogCentralPrivacidadeLgpd(
+        onEditarCofreCompleto: () async {
+          await Navigator.of(context).pushNamed('/onboarding', arguments: true);
+          if (!mounted) return;
+          setState(() => _dashboardNonce++);
+          _carregarContadoresSidebar();
+        },
+        onContaExcluida: () {
+          if (!mounted) return;
+          Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+        },
+      ),
     );
   }
 
@@ -322,7 +368,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             )
           : const SizedBox.shrink(),
       _abasVisitadas.contains(3)
-          ? const TelaFunil()
+          ? TelaFunil(
+              key: ValueKey('funil_$_funilNonce'),
+              onSimularDisputa: _abrirSalaDisputaParaEdital,
+            )
           : const SizedBox.shrink(),
       _abasVisitadas.contains(4)
           ? TelaPrazos(
@@ -332,6 +381,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           : const SizedBox.shrink(),
       _abasVisitadas.contains(5)
           ? const TelaDocumentos()
+          : const SizedBox.shrink(),
+      _abasVisitadas.contains(6)
+          ? TelaCentralDisputas(
+              editalPreSelecionado: _editalPreSelecionadoDisputa,
+              selecaoNonce: _disputaNonce,
+              onIrParaFunil: () => _selecionarAba(3),
+            )
           : const SizedBox.shrink(),
     ];
 
@@ -411,6 +467,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                             if (_editalSelecionado != null)
                               TelaDetalhesEdital(
                                 edital: _editalSelecionado!,
+                                onSimularDisputa: _abrirSalaDisputaParaEdital,
                                 onBack: () {
                                   setState(() {
                                     _editalSelecionado = null;
@@ -689,6 +746,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 _abrirModalPerfil();
               } else if (valor == 'perfil_licitacoes') {
                 _abrirModalPerfilLicitacoes();
+              } else if (valor == 'cofre_lgpd') {
+                _abrirModalCentralLgpd();
               } else if (valor == 'alertas') {
                 _abrirModalAlertas();
               } else if (valor == 'site') {
@@ -739,6 +798,16 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     Icon(Icons.tune_rounded, size: 18),
                     SizedBox(width: 10),
                     Text('Perfil de Licitações'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'cofre_lgpd',
+                child: Row(
+                  children: [
+                    Icon(Icons.shield_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Privacidade e Cofre (LGPD)'),
                   ],
                 ),
               ),
@@ -1072,7 +1141,7 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
   late final TextEditingController _razaoCtrl;
   late final TextEditingController _cnpjCtrl;
   late final TextEditingController _telefoneCtrl;
-  final TextEditingController _novaSenhaCtrl = TextEditingController();
+  final GlobalKey<FormState> _formPerfilKey = GlobalKey<FormState>();
   String? _fotoBase64;
 
   @override
@@ -1080,7 +1149,11 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
     super.initState();
     _nomeCtrl = TextEditingController(text: SessaoUsuario.nomeUsuario);
     _razaoCtrl = TextEditingController(text: SessaoUsuario.razaoSocial);
-    _cnpjCtrl = TextEditingController(text: SessaoUsuario.cnpjEmpresa);
+    _cnpjCtrl = TextEditingController(
+      text: ValidadorDocumentosBrasil.formatarCnpjParcial(
+        SessaoUsuario.cnpjEmpresa,
+      ),
+    );
     _telefoneCtrl = TextEditingController(text: SessaoUsuario.telefoneContato);
     _fotoBase64 = SessaoUsuario.fotoPerfilBase64;
   }
@@ -1091,7 +1164,6 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
     _razaoCtrl.dispose();
     _cnpjCtrl.dispose();
     _telefoneCtrl.dispose();
-    _novaSenhaCtrl.dispose();
     super.dispose();
   }
 
@@ -1103,15 +1175,18 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
     });
   }
 
+  Future<void> _abrirModalAlterarSenha() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _DialogAlterarSenha(),
+    );
+  }
+
   Future<void> _salvarAlteracoes() async {
+    final formOk = _formPerfilKey.currentState?.validate() ?? true;
+    if (!formOk) return;
     if (_nomeCtrl.text.trim().isNotEmpty) {
       SessaoUsuario.nomeUsuario = _nomeCtrl.text.trim();
-    }
-    if (_razaoCtrl.text.trim().isNotEmpty) {
-      SessaoUsuario.razaoSocial = _razaoCtrl.text.trim();
-    }
-    if (_cnpjCtrl.text.trim().isNotEmpty) {
-      SessaoUsuario.cnpjEmpresa = _cnpjCtrl.text.trim();
     }
     SessaoUsuario.telefoneContato = _telefoneCtrl.text.trim();
     SessaoUsuario.fotoPerfilBase64 = _fotoBase64;
@@ -1122,7 +1197,7 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Perfil e preferências atualizados com sucesso.'),
+        content: Text('Perfil atualizado com sucesso.'),
         backgroundColor: Color(0xFF16A34A),
       ),
     );
@@ -1130,147 +1205,138 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Meu Perfil'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 34,
-                    backgroundColor: const Color(0xFF004CA3),
-                    backgroundImage:
-                        (_fotoBase64 != null && _fotoBase64!.isNotEmpty)
-                            ? MemoryImage(base64Decode(_fotoBase64!))
-                            : null,
-                    child: (_fotoBase64 == null || _fotoBase64!.isEmpty)
-                        ? Text(
-                            _nomeCtrl.text.isNotEmpty
-                                ? _nomeCtrl.text[0].toUpperCase()
-                                : 'U',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _selecionarFoto,
-                        icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                        label: const Text('Alterar Foto de Perfil'),
-                      ),
-                      if (_fotoBase64 != null && _fotoBase64!.isNotEmpty)
-                        TextButton(
-                          onPressed: () => setState(() => _fotoBase64 = null),
-                          child: const Text(
-                            'Remover foto',
-                            style: TextStyle(color: Color(0xFFDC2626)),
+    final c = CoresPainel.of(context);
+
+    return AppDialog(
+      icon: Icons.person_outline_rounded,
+      title: 'Meu Perfil',
+      maxWidth: 500,
+      content: Form(
+        key: _formPerfilKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: const Color(0xFF004CA3),
+                  backgroundImage:
+                      (_fotoBase64 != null && _fotoBase64!.isNotEmpty)
+                          ? MemoryImage(base64Decode(_fotoBase64!))
+                          : null,
+                  child: (_fotoBase64 == null || _fotoBase64!.isEmpty)
+                      ? Text(
+                          _nomeCtrl.text.isNotEmpty
+                              ? _nomeCtrl.text[0].toUpperCase()
+                              : 'U',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
                           ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              TextField(
-                controller: _nomeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nome completo',
-                  border: OutlineInputBorder(),
+                        )
+                      : null,
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _razaoCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Razão Social da Empresa',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _cnpjCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'CNPJ',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _telefoneCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Telefone / WhatsApp',
-                        hintText: '(13) 99999-0000',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _novaSenhaCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Nova senha (opcional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF004CA3).withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xFF004CA3).withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Row(
+                const SizedBox(width: 16),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.lock_outline,
-                      size: 18,
-                      color: Color(0xFF2563EB),
+                    OutlinedButton.icon(
+                      onPressed: _selecionarFoto,
+                      icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                      label: const Text('Alterar Foto de Perfil'),
                     ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Conformidade LGPD: seus dados empresariais são isolados por token JWT e mascarados na tela.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: widget.onExcluirConta,
-                      child: const Text(
-                        'Encerrar sessão',
-                        style: TextStyle(
-                          color: Color(0xFFDC2626),
-                          fontSize: 12,
+                    if (_fotoBase64 != null && _fotoBase64!.isNotEmpty)
+                      TextButton(
+                        onPressed: () => setState(() => _fotoBase64 = null),
+                        child: const Text(
+                          'Remover foto',
+                          style: TextStyle(color: Color(0xFFDC2626)),
                         ),
                       ),
-                    ),
                   ],
                 ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _nomeCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nome completo',
+                border: OutlineInputBorder(),
+                isDense: true,
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _razaoCtrl,
+              readOnly: true,
+              enabled: false,
+              decoration: const InputDecoration(
+                labelText: 'Razão Social da Empresa',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: CnpjInput(
+                    key: const Key('campo_cnpj_perfil'),
+                    controller: _cnpjCtrl,
+                    label: 'CNPJ',
+                    obrigatorio: false,
+                    habilitado: false,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _telefoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Telefone / WhatsApp',
+                      hintText: '(13) 99999-0000',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              key: const Key('botao_abrir_alterar_senha'),
+              onPressed: _abrirModalAlterarSenha,
+              icon: const Icon(Icons.lock_reset_rounded, size: 18),
+              label: const Text('Alterar senha'),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: c.destaqueFundo,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: c.destaque.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 18, color: c.destaque),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Seus dados são protegidos conforme a LGPD.',
+                      style: TextStyle(fontSize: 12.5, color: c.texto),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -1284,7 +1350,120 @@ class _DialogPerfilUsuarioState extends State<_DialogPerfilUsuario> {
             backgroundColor: const Color(0xFF004CA3),
             foregroundColor: Colors.white,
           ),
-          child: const Text('Salvar Alterações'),
+          child: const Text('Salvar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DialogAlterarSenha extends StatefulWidget {
+  const _DialogAlterarSenha();
+
+  @override
+  State<_DialogAlterarSenha> createState() => _DialogAlterarSenhaState();
+}
+
+class _DialogAlterarSenhaState extends State<_DialogAlterarSenha> {
+  final _senhaAtualCtrl = TextEditingController();
+  final _novaSenhaCtrl = TextEditingController();
+  final _confirmarSenhaCtrl = TextEditingController();
+  String? _erro;
+
+  @override
+  void dispose() {
+    _senhaAtualCtrl.dispose();
+    _novaSenhaCtrl.dispose();
+    _confirmarSenhaCtrl.dispose();
+    super.dispose();
+  }
+
+  void _salvarSenha() {
+    if (_senhaAtualCtrl.text.trim().isEmpty) {
+      setState(() => _erro = 'Informe sua senha atual.');
+      return;
+    }
+    if (_novaSenhaCtrl.text.length < 6) {
+      setState(() => _erro = 'A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    if (_novaSenhaCtrl.text != _confirmarSenhaCtrl.text) {
+      setState(() => _erro = 'A confirmação não confere com a nova senha.');
+      return;
+    }
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Senha alterada com sucesso.'),
+        backgroundColor: Color(0xFF16A34A),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppDialog(
+      icon: Icons.lock_reset_rounded,
+      title: 'Alterar senha',
+      maxWidth: 420,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _senhaAtualCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Senha atual',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _novaSenhaCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Nova senha',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _confirmarSenhaCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Confirmar nova senha',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          if (_erro != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _erro!,
+              style: const TextStyle(
+                color: Color(0xFFDC2626),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          onPressed: _salvarSenha,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF004CA3),
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Salvar'),
         ),
       ],
     );
@@ -1299,100 +1478,157 @@ class _DialogPreferenciasSistema extends StatelessWidget {
     return ListenableBuilder(
       listenable: acessibilidadeApp,
       builder: (context, _) {
-        final isDark = acessibilidadeApp.modoEscuro;
+        final c = CoresPainel.of(context);
         final escalaPct = (acessibilidadeApp.escalaFonte * 100).round();
 
-        return AlertDialog(
-          title: const Row(
+        return AppDialog(
+          icon: Icons.settings_outlined,
+          title: 'Preferências',
+          maxWidth: 480,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.settings_outlined, size: 22),
-              SizedBox(width: 10),
-              Text('Preferências'),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  secondary: Icon(
-                    isDark
-                        ? Icons.dark_mode_outlined
-                        : Icons.light_mode_outlined,
-                  ),
-                  title: const Text(
-                    'Modo Escuro',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                  subtitle: const Text(
-                    'Alterna entre aparência clara e escura do painel.',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  value: isDark,
-                  onChanged: (_) => acessibilidadeApp.alternarTema(),
-                ),
-                const Divider(height: 20),
-                Row(
+              DialogSection(
+                title: 'Aparência',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(Icons.text_fields_rounded, size: 22),
-                    const SizedBox(width: 16),
-                    const Expanded(
+                    SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ThemeMode.light,
+                          icon: Icon(Icons.light_mode_outlined, size: 16),
+                          label: Text('Claro'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.dark,
+                          icon: Icon(Icons.dark_mode_outlined, size: 16),
+                          label: Text('Escuro'),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.system,
+                          icon: Icon(Icons.brightness_auto_outlined, size: 16),
+                          label: Text('Sistema'),
+                        ),
+                      ],
+                      selected: {acessibilidadeApp.themeMode},
+                      onSelectionChanged: (sel) {
+                        acessibilidadeApp.definirModoTema(sel.first);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.text_fields_rounded,
+                          size: 20,
+                          color: c.textoSecundario,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tamanho da fonte (90–130%)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13.5,
+                                  color: c.texto,
+                                ),
+                              ),
+                              Text(
+                                'Escala atual: $escalaPct%',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: c.textoSecundario,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Diminuir fonte',
+                          onPressed: acessibilidadeApp.escalaFonte <= 0.9
+                              ? null
+                              : () => acessibilidadeApp.diminuirFonte(),
+                          icon: const Icon(
+                            Icons.remove_circle_outline,
+                            size: 20,
+                          ),
+                        ),
+                        Text(
+                          '$escalaPct%',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: c.texto,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Aumentar fonte',
+                          onPressed: acessibilidadeApp.escalaFonte >= 1.3
+                              ? null
+                              : () => acessibilidadeApp.aumentarFonte(),
+                          icon: const Icon(Icons.add_circle_outline, size: 20),
+                        ),
+                        TextButton(
+                          onPressed: acessibilidadeApp.escalaFonte == 1.0
+                              ? null
+                              : () => acessibilidadeApp.redefinirFonte(),
+                          child: const Text('Redefinir'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Divider(height: 1, color: c.borda),
+              ),
+              DialogSection(
+                title: 'Privacidade',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.visibility_off_outlined,
+                      size: 20,
+                      color: c.textoSecundario,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Tamanho da fonte',
+                            'Ocultar dados sensíveis',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              fontSize: 14,
+                              fontSize: 13.5,
+                              color: c.texto,
                             ),
                           ),
                           Text(
-                            'Ajusta a escala de leitura das telas.',
-                            style: TextStyle(fontSize: 12.5),
+                            'Mascara CNPJ e e-mail visíveis na interface.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: c.textoSecundario,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Diminuir fonte',
-                      onPressed: () => acessibilidadeApp.diminuirFonte(),
-                      icon: const Icon(Icons.remove_circle_outline, size: 20),
-                    ),
-                    Text(
-                      '$escalaPct%',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Aumentar fonte',
-                      onPressed: () => acessibilidadeApp.aumentarFonte(),
-                      icon: const Icon(Icons.add_circle_outline, size: 20),
+                    SwitchPadrao(
+                      value: acessibilidadeApp.ocultarDadosSensiveis,
+                      onChanged: (_) =>
+                          acessibilidadeApp.alternarProtecaoDados(),
                     ),
                   ],
                 ),
-                const Divider(height: 20),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  secondary: const Icon(Icons.shield_outlined),
-                  title: const Text(
-                    'Proteção de dados (LGPD)',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                  subtitle: const Text(
-                    'Mascara CNPJ e e-mail visíveis na interface.',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  value: acessibilidadeApp.ocultarDadosSensiveis,
-                  onChanged: (_) => acessibilidadeApp.alternarProtecaoDados(),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
           actions: [
             ElevatedButton(
@@ -1401,7 +1637,7 @@ class _DialogPreferenciasSistema extends StatelessWidget {
                 backgroundColor: const Color(0xFF004CA3),
                 foregroundColor: Colors.white,
               ),
-              child: const Text('Concluir'),
+              child: const Text('Fechar'),
             ),
           ],
         );

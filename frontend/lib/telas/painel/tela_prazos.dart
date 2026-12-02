@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../componentes/page_header.dart';
 import '../../configuracoes/tema_app.dart';
 import '../../servicos/api_servico.dart';
 
@@ -126,32 +127,11 @@ class _TelaPrazosState extends State<TelaPrazos> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 12,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Prazos e Agenda',
-                    style: TextStyle(
-                      fontFamily: TemaApp.fonteSerifada,
-                      fontFamilyFallback: TemaApp.fallbackSerifada,
-                      fontSize: isCompact ? 22 : 26,
-                      fontWeight: FontWeight.bold,
-                      color: c.texto,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Cronograma unificado de encerramento de propostas e vencimento de certidões.',
-                    style: TextStyle(color: c.textoSecundario, fontSize: 13.5),
-                  ),
-                ],
-              ),
+          PageHeader(
+            title: 'Prazos e Agenda',
+            subtitle:
+                'Cronograma unificado de encerramento de propostas e vencimento de certidões.',
+            actions: [
               ElevatedButton.icon(
                 onPressed: _carregarPrazos,
                 icon: const Icon(Icons.refresh_rounded, size: 17),

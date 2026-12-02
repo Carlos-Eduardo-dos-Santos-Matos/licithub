@@ -257,6 +257,15 @@ class _MenuLateralState extends State<MenuLateral>
                                 badgeCount: widget.qtdFunil,
                               ),
                               _construirItemMenu(
+                                index: 6,
+                                icon: Icons.gavel_outlined,
+                                activeIcon: Icons.gavel_rounded,
+                                title: 'Sala de Disputa',
+                                larguraAtual: larguraAtual,
+                                alphaTexto: alphaTexto,
+                                estaCompacta: estaCompacta,
+                              ),
+                              _construirItemMenu(
                                 index: 4,
                                 icon: Icons.calendar_month_outlined,
                                 activeIcon: Icons.calendar_month_rounded,
@@ -463,7 +472,7 @@ class _MenuLateralState extends State<MenuLateral>
                                     Text(
                                       widget.sincronizandoPncp
                                           ? 'Sincronizando...'
-                                          : 'PNCP Online',
+                                          : 'Sincronizar PNCP',
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 12.5,
@@ -472,7 +481,7 @@ class _MenuLateralState extends State<MenuLateral>
                                       ),
                                     ),
                                     Text(
-                                      'Clique para atualizar',
+                                      'PNCP Online',
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 11,
@@ -508,8 +517,8 @@ class _MenuLateralState extends State<MenuLateral>
     if (!estaCompacta) return card;
     return Tooltip(
       message: widget.sincronizandoPncp
-          ? 'Sincronizando com o PNCP...'
-          : 'PNCP Online • Clique para sincronizar',
+          ? 'Sincronizando PNCP...'
+          : 'Sincronizar PNCP',
       child: card,
     );
   }
