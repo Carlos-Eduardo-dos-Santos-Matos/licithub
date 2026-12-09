@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-    'Homepage exibe LogoLicitHub com LICITAÇÕES, imagem Hero de documentos, endereço Santos - SP e sem Telefone/Atendimento',
+    'Homepage exibe LogoLicitHub com LICITAÇÕES, Hero SaaS nativo sem foto de papéis, endereço Santos - SP e sem Telefone/Atendimento',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -35,7 +35,7 @@ void main() {
       expect(logoWidget.primaryColor, const Color(0xFF0A2547));
       expect(logoWidget.subtitleColor, const Color(0xFF0A2547));
 
-      // 2. Foto de fundo de documentos no Hero como AssetImage
+      // 2. Hero SaaS moderno: sem foto antiga de documentos, com badge PNCP e mockup nativo
       final heroAssetFinder = find.byWidgetPredicate(
         (widget) =>
             widget is Image &&
@@ -43,17 +43,43 @@ void main() {
             (widget.image as AssetImage).assetName ==
                 'assets/imagens/hero_documentos.jpg',
       );
-      expect(heroAssetFinder, findsOneWidget);
+      expect(heroAssetFinder, findsNothing);
+      expect(find.text('Integração oficial com o PNCP'), findsOneWidget);
+      expect(find.text('Começar agora'), findsNWidgets(2));
+      expect(find.text('Ver demonstração'), findsOneWidget);
+      expect(find.text('Licitações Ativas'), findsOneWidget);
+      expect(find.text('Volume no Funil'), findsOneWidget);
+      expect(find.text('Licitações por UF'), findsOneWidget);
+      expect(
+        find.text('Tudo o que você precisa em um só lugar'),
+        findsOneWidget,
+      );
+      expect(find.text('Busca Inteligente'), findsOneWidget);
+      expect(find.text('Filtros Avançados'), findsOneWidget);
+      expect(find.text('Análise Completa'), findsOneWidget);
+      expect(find.text('Alertas Personalizados'), findsOneWidget);
+      expect(find.text('+1.5M'), findsOneWidget);
+      expect(find.text('Como funciona?'), findsOneWidget);
+      expect(find.text('Sincronizado PNCP'), findsOneWidget);
+      expect(find.text('96% aderência'), findsOneWidget);
+      expect(find.text('CND Válida'), findsOneWidget);
+      expect(find.text('Sobre o LicitHub'), findsOneWidget);
+      expect(find.text('Arquitetura GovTech'), findsOneWidget);
+      expect(find.text('Monitoramento Nacional PNCP'), findsOneWidget);
+      expect(find.text('Ainda tem alguma dúvida?'), findsOneWidget);
+      expect(find.text('Falar com especialista'), findsOneWidget);
+      expect(find.text('Fale com nossa equipe'), findsOneWidget);
+      expect(find.text('Voltar ao topo'), findsOneWidget);
 
-      // 2.5. Verifica que o botão "Serviços" rola para a seção intitulada "Serviços" (sem "Visão e valores")
+      // 2.5. Verifica navegação por âncoras na navbar
       expect(find.text('Visão e valores'), findsNothing);
-      expect(find.text('Serviços'), findsNWidgets(3));
+      expect(find.text('Funcionalidades'), findsNWidgets(2));
       expect(find.text('Como funciona'), findsNWidgets(2));
-      expect(find.text('Perguntas frequentes'), findsNWidgets(2));
-      await tester.tap(find.widgetWithText(TextButton, 'Serviços'));
+      expect(find.text('Perguntas frequentes'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Funcionalidades'));
       await tester.pumpAndSettle();
 
-      // 3. Rola até a seção Contato para inspecionar cards e formulário
+      // 3. Rola até a seção Contato para inspecionar card gradiente e formulário
       await tester.tap(find.widgetWithText(TextButton, 'Contato'));
       await tester.pumpAndSettle();
 
@@ -64,10 +90,9 @@ void main() {
       expect(find.text('São Paulo — SP, Brasil'), findsNothing);
 
       // E-mail e novo endereço em Santos presentes (seção Contato + Rodapé)
-      expect(find.text('E-mail'), findsOneWidget);
       expect(find.text('contato@licithub.com.br'), findsNWidgets(2));
-      expect(find.text('Endereço'), findsOneWidget);
       expect(find.text('Santos - SP, Brasil'), findsNWidgets(2));
+      expect(find.text('Lei 14.133/2021 • Conformidade LGPD'), findsOneWidget);
 
       // 4. Validação do formulário de contato (bloqueia envio vazio e aceita preenchido)
       final botaoEnviar = find.text('Enviar mensagem');
