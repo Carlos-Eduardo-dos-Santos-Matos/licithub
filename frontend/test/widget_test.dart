@@ -130,7 +130,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Continuar para Cadastro / Login'), findsOneWidget);
+      expect(find.text('Confirmar e ir para pagamento'), findsOneWidget);
       await tester.tap(find.text('Fechar'));
       await tester.pumpAndSettle();
 

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../componentes/animacao_entrada_scroll.dart';
 import '../../componentes/logo_licithub.dart';
 import '../../configuracoes/tema_app.dart';
+import '../../servicos/api_servico.dart';
+import '../../servicos/arquivos_plataforma.dart';
 
 typedef HomeScreen = TelaInicial;
 
@@ -169,228 +171,409 @@ class _TelaInicialState extends State<TelaInicial> {
   }
 
   Future<void> _iniciarAssinaturaPlano(_PlanoAssinatura plano) async {
-    // Estrutura preparada para integração futura com link de checkout do Mercado Pago:
-    // final checkoutUrl = await CheckoutMercadoPagoServico.criarPreferencia(plano.id);
     debugPrint(
       '[TelaInicial Planos] Plano selecionado: ${plano.id} (${plano.nome}) - '
       'Total: ${_formatarValorReais(plano.valorTotal)}',
     );
 
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: _corBordaSuave, width: 1),
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-          contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-          title: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(10),
+    final emailPagadorController = TextEditingController(
+      text: SessaoUsuario.emailUsuario.trim(),
+    );
+    bool carregandoCheckout = false;
+    String? erroCheckout;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              Future<void> confirmarPagamento() async {
+                if (carregandoCheckout) return;
+
+                final emailInformado = emailPagadorController.text.trim();
+                if (emailInformado.isNotEmpty &&
+                    !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                        .hasMatch(emailInformado)) {
+                  setDialogState(() {
+                    erroCheckout = 'Informe um endereço de e-mail válido.';
+                  });
+                  return;
+                }
+
+                setDialogState(() {
+                  carregandoCheckout = true;
+                  erroCheckout = null;
+                });
+
+                try {
+                  final resultado = await criarCheckoutMercadoPago(
+                    planoId: plano.id,
+                    titulo: 'Plano ${plano.nome} LicitHub',
+                    valor: plano.valorTotal,
+                    emailPagador:
+                        emailInformado.isNotEmpty ? emailInformado : null,
+                  );
+
+                  final checkoutUrl =
+                      resultado['checkoutUrl']?.toString().trim() ?? '';
+                  final modoSimulado = resultado['modoSimulado'] == true;
+
+                  if (!mounted) return;
+
+                  if (checkoutUrl.isNotEmpty) {
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                    abrirUrlEmNovaAba(checkoutUrl);
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Checkout do Mercado Pago aberto em uma nova aba para o Plano ${plano.nome}.',
+                        ),
+                        backgroundColor: _corRoyal,
+                        duration: const Duration(seconds: 4),
+                      ),
+                    );
+                    return;
+                  }
+
+                  if (modoSimulado) {
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Assinatura do Plano ${plano.nome} ativada em modo demonstração! Faça login para acessar o painel.',
+                        ),
+                        backgroundColor: _corVerdeAtivo,
+                        duration: const Duration(seconds: 4),
+                      ),
+                    );
+                    _navegarParaLogin();
+                    return;
+                  }
+
+                  setDialogState(() {
+                    carregandoCheckout = false;
+                    erroCheckout =
+                        'Não recebemos a URL de pagamento do Mercado Pago. Tente novamente.';
+                  });
+                } catch (e) {
+                  if (!dialogContext.mounted) return;
+                  final msg = e.toString().replaceFirst('Exception: ', '');
+                  setDialogState(() {
+                    carregandoCheckout = false;
+                    erroCheckout = msg.isNotEmpty
+                        ? msg
+                        : 'Não foi possível conectar ao servidor de pagamentos.';
+                  });
+                }
+              }
+
+              return AlertDialog(
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: _corBordaSuave, width: 1),
                 ),
-                child: const Icon(
-                  Icons.workspace_premium_outlined,
-                  color: _corRoyal,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+                actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                title: Row(
                   children: [
-                    Text(
-                      'Plano ${plano.nome}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: _corTituloEscuro,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.workspace_premium_outlined,
+                        color: _corRoyal,
+                        size: 22,
                       ),
                     ),
-                    Text(
-                      'Periodicidade: ${plano.periodicidade}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: _corTextoCorpo,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Plano ${plano.nome}',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: _corTituloEscuro,
+                            ),
+                          ),
+                          Text(
+                            'Periodicidade: ${plano.periodicidade}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: _corTextoCorpo,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: _corGelo,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: _corBordaSuave, width: 1),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Resumo da assinatura',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: _corRoyal,
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: _corGelo,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: _corBordaSuave, width: 1),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Resumo da assinatura',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _corRoyal,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Valor mensal equivalente',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: _corTextoCorpo,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_formatarValorReais(plano.valorMensal)}/mês',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _corTituloEscuro,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 10),
+                                child: Divider(
+                                  height: 1,
+                                  color: _corBordaSuave,
+                                ),
+                              ),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Valor total',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: _corTituloEscuro,
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatarValorReais(plano.valorTotal),
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: _corNavyProfundo,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                plano.descricaoCobranca,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _corTextoCorpo.withValues(alpha: 0.85),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Valor mensal equivalente',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: _corTextoCorpo,
-                            ),
-                          ),
-                          Text(
-                            '${_formatarValorReais(plano.valorMensal)}/mês',
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: _corTituloEscuro,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Divider(height: 1, color: _corBordaSuave),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Valor total',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: _corTituloEscuro,
-                            ),
-                          ),
-                          Text(
-                            _formatarValorReais(plano.valorTotal),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: _corNavyProfundo,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        plano.descricaoCobranca,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: _corTextoCorpo.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFDBEAFE)),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.verified_user_outlined,
-                        size: 18,
-                        color: _corRoyal,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Pagamento seguro via Mercado Pago (Pix, Cartão de Crédito ou Boleto)',
+                        const SizedBox(height: 14),
+                        const Text(
+                          'E-mail para o recibo (opcional)',
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                             color: _corTituloEscuro,
-                            height: 1.4,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: emailPagadorController,
+                          enabled: !carregandoCheckout,
+                          keyboardType: TextInputType.emailAddress,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            color: _corTituloEscuro,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'voce@empresa.com.br',
+                            hintStyle: TextStyle(
+                              fontSize: 13,
+                              color: _corTextoCorpo.withValues(alpha: 0.55),
+                            ),
+                            filled: true,
+                            fillColor: Colors.white,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(
+                                color: _corBordaSuave,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(
+                                color: _corAzulHover,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFDBEAFE),
+                            ),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.verified_user_outlined,
+                                size: 18,
+                                color: _corRoyal,
+                              ),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Pagamento seguro via Mercado Pago (Pix, Cartão de Crédito ou Boleto)',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: _corTituloEscuro,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (erroCheckout != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFFFECACA),
+                              ),
+                            ),
+                            child: Text(
+                              erroCheckout!,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFFB91C1C),
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              style: TextButton.styleFrom(
-                foregroundColor: _corTextoCorpo,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-              ),
-              child: const Text(
-                'Fechar',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                _navegarParaLogin();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _corRoyal,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text(
-                'Continuar para Cadastro / Login',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+                actions: [
+                  TextButton(
+                    onPressed: carregandoCheckout
+                        ? null
+                        : () => Navigator.of(dialogContext).pop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _corTextoCorpo,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                    ),
+                    child: const Text(
+                      'Fechar',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: carregandoCheckout ? null : confirmarPagamento,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _corRoyal,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: carregandoCheckout
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text(
+                            'Confirmar e ir para pagamento',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      emailPagadorController.dispose();
+    }
   }
 
   void _enviarMensagemContato() {
