@@ -526,7 +526,7 @@ public sealed class CofreEmpresaService(
         {
             if (await reader.ReadAsync(ct))
             {
-                uuidExistente = reader.IsDBNull(0) ? null : reader.GetString(0);
+                uuidExistente = reader.IsDBNull(0) ? null : reader.GetGuid(0).ToString("D");
                 onboarding = ehAdmin || (!reader.IsDBNull(1) && reader.GetBoolean(1));
             }
         }

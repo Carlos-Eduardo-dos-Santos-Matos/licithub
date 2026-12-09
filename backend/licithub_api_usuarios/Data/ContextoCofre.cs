@@ -20,7 +20,7 @@ public sealed class ContextoCofre(DbContextOptions<ContextoCofre> options) : DbC
             entity.ToTable("tb_cofre_empresas");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id_cofre");
-            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).IsRequired();
+            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).HasConversion<Guid>().IsRequired();
             entity.Property(e => e.HashCnpjBlind).HasColumnName("hs_cnpj_blind").HasMaxLength(64).IsRequired();
             entity.Property(e => e.HashCpfResponsavelBlind).HasColumnName("hs_cpf_responsavel_blind").HasMaxLength(64);
             entity.Property(e => e.DadosIdentificacaoCifrados).HasColumnName("ct_dados_identificacao").IsRequired();
@@ -41,7 +41,7 @@ public sealed class ContextoCofre(DbContextOptions<ContextoCofre> options) : DbC
             entity.ToTable("tb_cofre_consentimentos");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id_consentimento");
-            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).IsRequired();
+            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).HasConversion<Guid>().IsRequired();
             entity.Property(e => e.Finalidade).HasColumnName("tp_finalidade").HasMaxLength(40).IsRequired();
             entity.Property(e => e.VersaoTermo).HasColumnName("vs_termo").HasMaxLength(30).IsRequired();
             entity.Property(e => e.HashTextoTermo).HasColumnName("hs_texto_termo").HasMaxLength(64).IsRequired();
@@ -59,7 +59,7 @@ public sealed class ContextoCofre(DbContextOptions<ContextoCofre> options) : DbC
             entity.ToTable("tb_cofre_auditoria");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id_auditoria");
-            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).IsRequired();
+            entity.Property(e => e.CofreUuid).HasColumnName("cd_cofre_uuid").HasMaxLength(36).HasConversion<Guid>().IsRequired();
             entity.Property(e => e.IdUsuarioAtor).HasColumnName("id_usuario_ator");
             entity.Property(e => e.Operacao).HasColumnName("tp_operacao").HasMaxLength(45).IsRequired();
             entity.Property(e => e.Detalhe).HasColumnName("ds_detalhe").HasMaxLength(300);
