@@ -31,6 +31,7 @@ class _TelaInicialState extends State<TelaInicial> {
   final GlobalKey _inicioKey = GlobalKey();
   final GlobalKey _funcionalidadesKey = GlobalKey();
   final GlobalKey _comoFuncionaKey = GlobalKey();
+  final GlobalKey _planosKey = GlobalKey();
   final GlobalKey _sobreNosKey = GlobalKey();
   final GlobalKey _faqKey = GlobalKey();
   final GlobalKey _contatoKey = GlobalKey();
@@ -38,6 +39,7 @@ class _TelaInicialState extends State<TelaInicial> {
   final ValueNotifier<int> _gatilhoInicio = ValueNotifier<int>(0);
   final ValueNotifier<int> _gatilhoFuncionalidades = ValueNotifier<int>(0);
   final ValueNotifier<int> _gatilhoComoFunciona = ValueNotifier<int>(0);
+  final ValueNotifier<int> _gatilhoPlanos = ValueNotifier<int>(0);
   final ValueNotifier<int> _gatilhoSobreNos = ValueNotifier<int>(0);
   final ValueNotifier<int> _gatilhoFaq = ValueNotifier<int>(0);
   final ValueNotifier<int> _gatilhoContato = ValueNotifier<int>(0);
@@ -87,6 +89,7 @@ class _TelaInicialState extends State<TelaInicial> {
     _gatilhoInicio.dispose();
     _gatilhoFuncionalidades.dispose();
     _gatilhoComoFunciona.dispose();
+    _gatilhoPlanos.dispose();
     _gatilhoSobreNos.dispose();
     _gatilhoFaq.dispose();
     _gatilhoContato.dispose();
@@ -102,13 +105,40 @@ class _TelaInicialState extends State<TelaInicial> {
       setState(() => _navAtiva = idNav);
     }
 
-    final ctx = key.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
+    if (key == _inicioKey && _scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
         duration: const Duration(milliseconds: 520),
         curve: Curves.easeInOutCubic,
       );
+    } else {
+      final ctx = key.currentContext;
+      if (ctx != null && _scrollController.hasClients) {
+        final renderObject = ctx.findRenderObject();
+        if (renderObject is RenderBox && renderObject.hasSize) {
+          final double posicaoAtual = _scrollController.offset;
+          final double topoNaTela = renderObject.localToGlobal(Offset.zero).dy;
+          final double compensacaoNavbar =
+              _alturaNavbar + 10 + MediaQuery.paddingOf(context).top;
+          final double destinoBruto =
+              posicaoAtual + topoNaTela - compensacaoNavbar;
+          final double destino = destinoBruto.clamp(
+            _scrollController.position.minScrollExtent,
+            _scrollController.position.maxScrollExtent,
+          );
+          _scrollController.animateTo(
+            destino,
+            duration: const Duration(milliseconds: 520),
+            curve: Curves.easeInOutCubic,
+          );
+        } else {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 520),
+            curve: Curves.easeInOutCubic,
+          );
+        }
+      }
     }
 
     if (key == _inicioKey) {
@@ -117,6 +147,8 @@ class _TelaInicialState extends State<TelaInicial> {
       _gatilhoFuncionalidades.value++;
     } else if (key == _comoFuncionaKey) {
       _gatilhoComoFunciona.value++;
+    } else if (key == _planosKey) {
+      _gatilhoPlanos.value++;
     } else if (key == _sobreNosKey) {
       _gatilhoSobreNos.value++;
     } else if (key == _faqKey) {
@@ -129,6 +161,236 @@ class _TelaInicialState extends State<TelaInicial> {
   void _navegarParaLogin() {
     debugPrint('[TelaInicial] Navegando para a tela de login (/login)');
     Navigator.of(context).pushNamed('/login');
+  }
+
+  String _formatarValorReais(double valor) {
+    final partes = valor.toStringAsFixed(2).split('.');
+    return 'R\$ ${partes[0]},${partes[1]}';
+  }
+
+  Future<void> _iniciarAssinaturaPlano(_PlanoAssinatura plano) async {
+    // Estrutura preparada para integração futura com link de checkout do Mercado Pago:
+    // final checkoutUrl = await CheckoutMercadoPagoServico.criarPreferencia(plano.id);
+    debugPrint(
+      '[TelaInicial Planos] Plano selecionado: ${plano.id} (${plano.nome}) - '
+      'Total: ${_formatarValorReais(plano.valorTotal)}',
+    );
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: _corBordaSuave, width: 1),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          title: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.workspace_premium_outlined,
+                  color: _corRoyal,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Plano ${plano.nome}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: _corTituloEscuro,
+                      ),
+                    ),
+                    Text(
+                      'Periodicidade: ${plano.periodicidade}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: _corTextoCorpo,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: _corGelo,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _corBordaSuave, width: 1),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Resumo da assinatura',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _corRoyal,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Valor mensal equivalente',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: _corTextoCorpo,
+                            ),
+                          ),
+                          Text(
+                            '${_formatarValorReais(plano.valorMensal)}/mês',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: _corTituloEscuro,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Divider(height: 1, color: _corBordaSuave),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Valor total',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: _corTituloEscuro,
+                            ),
+                          ),
+                          Text(
+                            _formatarValorReais(plano.valorTotal),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: _corNavyProfundo,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        plano.descricaoCobranca,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _corTextoCorpo.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFDBEAFE)),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 18,
+                        color: _corRoyal,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Pagamento seguro via Mercado Pago (Pix, Cartão de Crédito ou Boleto)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: _corTituloEscuro,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              style: TextButton.styleFrom(
+                foregroundColor: _corTextoCorpo,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+              ),
+              child: const Text(
+                'Fechar',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _navegarParaLogin();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _corRoyal,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text(
+                'Continuar para Cadastro / Login',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _enviarMensagemContato() {
@@ -235,6 +497,12 @@ class _TelaInicialState extends State<TelaInicial> {
                 Container(
                   key: _comoFuncionaKey,
                   child: _buildComoFuncionaSection(context),
+                ),
+
+                // 5.5. Seção "Planos e Preços" (Matriz Comparativa Escura)
+                Container(
+                  key: _planosKey,
+                  child: _buildPlanosSection(context),
                 ),
 
                 // 6. Seção Institucional "Sobre nós"
@@ -389,6 +657,14 @@ class _TelaInicialState extends State<TelaInicial> {
                                         onTap: () => _rolarParaSecao(
                                           _comoFuncionaKey,
                                           idNav: 'como_funciona',
+                                        ),
+                                      ),
+                                      _NavPillLink(
+                                        label: 'Planos',
+                                        ativo: _navAtiva == 'planos',
+                                        onTap: () => _rolarParaSecao(
+                                          _planosKey,
+                                          idNav: 'planos',
                                         ),
                                       ),
                                       _NavPillLink(
@@ -637,6 +913,11 @@ class _TelaInicialState extends State<TelaInicial> {
                                       _comoFuncionaKey,
                                       idNav: 'como_funciona',
                                     );
+                                  } else if (value == 'planos') {
+                                    _rolarParaSecao(
+                                      _planosKey,
+                                      idNav: 'planos',
+                                    );
                                   } else if (value == 'sobre') {
                                     _rolarParaSecao(
                                       _sobreNosKey,
@@ -661,6 +942,10 @@ class _TelaInicialState extends State<TelaInicial> {
                                   PopupMenuItem(
                                     value: 'como_funciona',
                                     child: Text('Como funciona'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'planos',
+                                    child: Text('Planos'),
                                   ),
                                   PopupMenuItem(
                                     value: 'sobre',
@@ -1942,6 +2227,640 @@ class _TelaInicialState extends State<TelaInicial> {
                 badgesStatus,
               ],
             ),
+    );
+  }
+
+  // ==========================================================================
+  // 5.5. SEÇÃO "PLANOS E PREÇOS" (MATRIZ COMPARATIVA EM SEÇÃO ESCURA)
+  // ==========================================================================
+  static const List<_PlanoAssinatura> _planosDisponiveis = [
+    _PlanoAssinatura(
+      id: 'mensal',
+      nome: 'Mensal',
+      periodicidade: 'Mensal',
+      valorMensal: 149.90,
+      valorTotal: 149.90,
+      descricaoCobranca: 'Cobrado mensalmente • Sem fidelidade',
+      precoExibicao: 'R\$ 149,90',
+      sufixoPreco: '/mês',
+      badgeTexto: 'Plano flexível',
+      badgeFundo: Color(0xFF0E295E),
+      badgeBorda: Color(0xFF334155),
+      badgeTextoCor: Color(0xFFCBD5E1),
+    ),
+    _PlanoAssinatura(
+      id: 'trimestral',
+      nome: 'Trimestral',
+      periodicidade: 'Trimestral',
+      valorMensal: 129.90,
+      valorTotal: 389.70,
+      descricaoCobranca: 'ou R\$ 389,70 no trimestre',
+      precoExibicao: '3x R\$ 129,90',
+      badgeTexto: 'ECONOMIZE 13%',
+      badgeFundo: Color(0xFF16A34A),
+      badgeBorda: Color(0xFF16A34A),
+      badgeTextoCor: Colors.white,
+    ),
+    _PlanoAssinatura(
+      id: 'semestral',
+      nome: 'Semestral',
+      periodicidade: 'Semestral',
+      valorMensal: 109.90,
+      valorTotal: 659.40,
+      descricaoCobranca: 'ou R\$ 659,40 no semestre',
+      precoExibicao: '6x R\$ 109,90',
+      badgeTexto: 'MAIS VANTAJOSO • 27% OFF',
+      badgeFundo: Color(0xFF1E3A8A),
+      badgeBorda: Color(0xFF3B82F6),
+      badgeTextoCor: Colors.white,
+      destaque: true,
+    ),
+  ];
+
+  static const List<String> _recursosPlanos = [
+    'Robô de lances avançado e acompanhamento automático de disputas',
+    'Busca em tempo real nas 27 UFs integrada ao PNCP',
+    'Resumos objetivos de editais sem juridiquês',
+    'Funil Kanban ilimitado para gestão de múltiplas licitações',
+    'Cofre de certidões com alerta de validade e conformidade LGPD',
+    'Filtros avançados por CNAE, porte ME/EPP e faixa de valor',
+    'Alertas personalizados de novas oportunidades em tempo real',
+    'Checklist inteligente de habilitação e suporte técnico dedicado',
+  ];
+
+  Widget _buildPlanosSection(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF061B49),
+            Color(0xFF081736),
+          ],
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 92, horizontal: 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final bool isDesktop = constraints.maxWidth >= 960;
+
+              if (isDesktop) {
+                return AnimacaoEntradaScroll(
+                  scrollController: _scrollController,
+                  gatilhoReanimar: _gatilhoPlanos,
+                  deslocamento: const Offset(0, 0.06),
+                  escalaInicial: 0.99,
+                  child: _buildMatrizPlanosDesktop(),
+                );
+              }
+
+              return _buildPlanosMobile();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMatrizPlanosDesktop() {
+    final planoMensal = _planosDisponiveis[0];
+    final planoTrimestral = _planosDisponiveis[1];
+    final planoSemestral = _planosDisponiveis[2];
+
+    return Stack(
+      children: [
+        // Fundo elevado contínuo da 4ª coluna (Semestral) do topo até a última linha
+        Positioned.fill(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                const Spacer(flex: 8),
+                Expanded(
+                  flex: 2,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFF0E295E),
+                          Color(0xFF091C42),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF2563EB).withValues(alpha: 0.20),
+                          blurRadius: 28,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Conteúdo principal: Cabeçalho alinhado (4:2:2:2) + 7 linhas de recursos
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Cabeçalho da matriz
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  // Coluna 1 (flex: 4) — Título + subtítulo
+                  Expanded(
+                    flex: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 24, bottom: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Escolha o Plano\nque mais combina\ncom você:',
+                            style: TextStyle(
+                              fontFamily: TemaApp.fonteSerifada,
+                              fontFamilyFallback: TemaApp.fallbackSerifada,
+                              fontSize: 34,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              height: 1.2,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 360),
+                            child: const Text(
+                              'Comece hoje e conecte sua empresa às oportunidades do PNCP.',
+                              style: TextStyle(
+                                fontFamily: TemaApp.fonteSemSerifa,
+                                fontSize: 14.5,
+                                color: Color(0xFFCBD5E1),
+                                height: 1.55,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // Coluna 2 (flex: 2) — Plano Mensal
+                  Expanded(
+                    flex: 2,
+                    child: _buildCabecalhoPlanoDesktop(planoMensal),
+                  ),
+
+                  // Coluna 3 (flex: 2) — Plano Trimestral
+                  Expanded(
+                    flex: 2,
+                    child: _buildCabecalhoPlanoDesktop(planoTrimestral),
+                  ),
+
+                  // Coluna 4 (flex: 2) — Plano Semestral (destacado)
+                  Expanded(
+                    flex: 2,
+                    child: _buildCabecalhoPlanoDesktop(planoSemestral),
+                  ),
+                ],
+              ),
+            ),
+
+            // 8 Linhas horizontais de recursos (100% incluídos em todos os 3 planos)
+            for (int i = 0; i < _recursosPlanos.length; i++) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B2149).withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: Text(
+                          _recursosPlanos[i],
+                          style: const TextStyle(
+                            fontFamily: TemaApp.fonteSemSerifa,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Center(child: _buildCheckRecursoIncluido()),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Center(child: _buildCheckRecursoIncluido()),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Center(child: _buildCheckRecursoIncluido()),
+                    ),
+                  ],
+                ),
+              ),
+              if (i < _recursosPlanos.length - 1) const SizedBox(height: 8),
+            ],
+            const SizedBox(height: 18),
+          ],
+        ),
+
+        // Borda contínua 1.5px #2563EB sobreposta na 4ª coluna (sem bloquear cliques)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  const Spacer(flex: 8),
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0xFF2563EB),
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBadgePlano(_PlanoAssinatura plano) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: plano.badgeFundo,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: plano.badgeBorda,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          plano.badgeTexto,
+          style: TextStyle(
+            fontFamily: TemaApp.fonteSemSerifa,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.3,
+            color: plano.badgeTextoCor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCabecalhoPlanoDesktop(_PlanoAssinatura plano) {
+    final bool destaque = plano.destaque;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildBadgePlano(plano),
+          const SizedBox(height: 12),
+          Text(
+            plano.nome,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: TemaApp.fonteSemSerifa,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  plano.precoExibicao,
+                  style: const TextStyle(
+                    fontFamily: TemaApp.fonteSemSerifa,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                if (plano.sufixoPreco != null) ...[
+                  const SizedBox(width: 2),
+                  Text(
+                    plano.sufixoPreco!,
+                    style: const TextStyle(
+                      fontFamily: TemaApp.fonteSemSerifa,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFCBD5E1),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            plano.descricaoCobranca,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: TemaApp.fonteSemSerifa,
+              fontSize: 12,
+              color: Color(0xFF94A3B8),
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton(
+              onPressed: () => _iniciarAssinaturaPlano(plano),
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    destaque ? const Color(0xFF2563EB) : const Color(0xFF0052CC),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Assinar agora',
+                  style: TextStyle(
+                    fontFamily: TemaApp.fonteSemSerifa,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCheckRecursoIncluido() {
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: const BoxDecoration(
+        color: Color(0xFF16A34A),
+        shape: BoxShape.circle,
+      ),
+      child: const Icon(
+        Icons.check,
+        color: Colors.white,
+        size: 15,
+      ),
+    );
+  }
+
+  Widget _buildPlanosMobile() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AnimacaoEntradaScroll(
+          scrollController: _scrollController,
+          gatilhoReanimar: _gatilhoPlanos,
+          deslocamento: const Offset(0, 0.06),
+          child: const Column(
+            children: [
+              Text(
+                'Escolha o Plano\nque mais combina\ncom você:',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: TemaApp.fonteSerifada,
+                  fontFamilyFallback: TemaApp.fallbackSerifada,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                  height: 1.2,
+                  letterSpacing: -0.4,
+                ),
+              ),
+              SizedBox(height: 12),
+              Text(
+                'Comece hoje e conecte sua empresa às oportunidades do PNCP.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: TemaApp.fonteSemSerifa,
+                  fontSize: 14.5,
+                  color: Color(0xFFCBD5E1),
+                  height: 1.55,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 36),
+        for (int p = 0; p < _planosDisponiveis.length; p++) ...[
+          AnimacaoEntradaScroll(
+            scrollController: _scrollController,
+            gatilhoReanimar: _gatilhoPlanos,
+            atraso: Duration(milliseconds: p * 85),
+            deslocamento: const Offset(0, 0.06),
+            escalaInicial: 0.99,
+            child: _buildCardPlanoMobile(_planosDisponiveis[p]),
+          ),
+          if (p < _planosDisponiveis.length - 1) const SizedBox(height: 20),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCardPlanoMobile(_PlanoAssinatura plano) {
+    final bool destaque = plano.destaque;
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: destaque ? null : const Color(0xFF0B2149),
+        gradient: destaque
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFF0E295E),
+                  Color(0xFF091C42),
+                ],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: destaque
+              ? const Color(0xFF2563EB)
+              : Colors.white.withValues(alpha: 0.10),
+          width: destaque ? 1.5 : 1,
+        ),
+        boxShadow: destaque
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF2563EB).withValues(alpha: 0.18),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
+                ),
+              ]
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                plano.nome,
+                style: const TextStyle(
+                  fontFamily: TemaApp.fonteSemSerifa,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              _buildBadgePlano(plano),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                plano.precoExibicao,
+                style: const TextStyle(
+                  fontFamily: TemaApp.fonteSemSerifa,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              if (plano.sufixoPreco != null) ...[
+                const SizedBox(width: 4),
+                Text(
+                  plano.sufixoPreco!,
+                  style: const TextStyle(
+                    fontFamily: TemaApp.fonteSemSerifa,
+                    fontSize: 13.5,
+                    color: Color(0xFFCBD5E1),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            plano.descricaoCobranca,
+            style: const TextStyle(
+              fontFamily: TemaApp.fonteSemSerifa,
+              fontSize: 13,
+              color: Color(0xFF94A3B8),
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: ElevatedButton(
+              onPressed: () => _iniciarAssinaturaPlano(plano),
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    destaque ? const Color(0xFF2563EB) : const Color(0xFF0052CC),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text(
+                'Assinar agora',
+                style: TextStyle(
+                  fontFamily: TemaApp.fonteSemSerifa,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Divider(
+            height: 1,
+            color: Colors.white.withValues(alpha: 0.12),
+          ),
+          const SizedBox(height: 18),
+          for (int i = 0; i < _recursosPlanos.length; i++) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCheckRecursoIncluido(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      _recursosPlanos[i],
+                      style: const TextStyle(
+                        fontFamily: TemaApp.fonteSemSerifa,
+                        fontSize: 13.5,
+                        color: Color(0xFFCBD5E1),
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (i < _recursosPlanos.length - 1) const SizedBox(height: 12),
+          ],
+        ],
+      ),
     );
   }
 
@@ -3253,6 +4172,10 @@ class _TelaInicialState extends State<TelaInicial> {
                           ),
                         ),
                         linkRodape(
+                          'Planos',
+                          () => _rolarParaSecao(_planosKey, idNav: 'planos'),
+                        ),
+                        linkRodape(
                           'Sobre',
                           () => _rolarParaSecao(_sobreNosKey, idNav: 'sobre'),
                         ),
@@ -3442,6 +4365,39 @@ class _TelaInicialState extends State<TelaInicial> {
       ),
     );
   }
+}
+
+/// Modelo de plano de assinatura preparado para checkout via Mercado Pago.
+class _PlanoAssinatura {
+  final String id;
+  final String nome;
+  final String periodicidade;
+  final double valorMensal;
+  final double valorTotal;
+  final String descricaoCobranca;
+  final String precoExibicao;
+  final String? sufixoPreco;
+  final String badgeTexto;
+  final Color badgeFundo;
+  final Color badgeBorda;
+  final Color badgeTextoCor;
+  final bool destaque;
+
+  const _PlanoAssinatura({
+    required this.id,
+    required this.nome,
+    required this.periodicidade,
+    required this.valorMensal,
+    required this.valorTotal,
+    required this.descricaoCobranca,
+    required this.precoExibicao,
+    this.sufixoPreco,
+    required this.badgeTexto,
+    required this.badgeFundo,
+    required this.badgeBorda,
+    required this.badgeTextoCor,
+    this.destaque = false,
+  });
 }
 
 /// Conector horizontal com linha pontilhada azul (#2563EB) e pontos nas extremidades.

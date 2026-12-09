@@ -71,12 +71,67 @@ void main() {
       expect(find.text('Fale com nossa equipe'), findsOneWidget);
       expect(find.text('Voltar ao topo'), findsOneWidget);
 
-      // 2.5. Verifica navegação por âncoras na navbar
+      // 2.5. Verifica navegação por âncoras na navbar e seção Planos e Preços
       expect(find.text('Visão e valores'), findsNothing);
       expect(find.text('Funcionalidades'), findsNWidgets(2));
       expect(find.text('Como funciona'), findsNWidgets(2));
+      expect(find.text('Planos'), findsNWidgets(2));
       expect(find.text('Perguntas frequentes'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, 'Funcionalidades'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Planos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mensal'), findsOneWidget);
+      expect(find.text('Trimestral'), findsOneWidget);
+      expect(find.text('Semestral'), findsOneWidget);
+      expect(find.text('Plano flexível'), findsOneWidget);
+      expect(find.text('ECONOMIZE 13%'), findsOneWidget);
+      expect(find.text('MAIS VANTAJOSO • 27% OFF'), findsOneWidget);
+      expect(find.text('Cobrado mensalmente • Sem fidelidade'), findsOneWidget);
+      expect(find.text('R\$ 149,90'), findsOneWidget);
+      expect(find.text('3x R\$ 129,90'), findsOneWidget);
+      expect(find.text('6x R\$ 109,90'), findsOneWidget);
+      expect(
+        find.text(
+          'Robô de lances avançado e acompanhamento automático de disputas',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Checklist inteligente de habilitação e suporte técnico dedicado',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('—'), findsNothing);
+      expect(find.text('Assinar agora'), findsNWidgets(3));
+
+      // Garante que título e badge da seção Planos ficam abaixo da navbar fixa (78px)
+      expect(
+        tester.getTopLeft(find.text('MAIS VANTAJOSO • 27% OFF')).dy,
+        greaterThanOrEqualTo(78.0),
+      );
+      expect(
+        tester
+            .getTopLeft(find.text('Escolha o Plano\nque mais combina\ncom você:'))
+            .dy,
+        greaterThanOrEqualTo(78.0),
+      );
+
+      // Testa abertura do diálogo de assinatura preparado para Mercado Pago
+      await tester.tap(find.text('Assinar agora').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Plano Semestral'), findsOneWidget);
+      expect(find.text('R\$ 659,40'), findsOneWidget);
+      expect(
+        find.text(
+          'Pagamento seguro via Mercado Pago (Pix, Cartão de Crédito ou Boleto)',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Continuar para Cadastro / Login'), findsOneWidget);
+      await tester.tap(find.text('Fechar'));
       await tester.pumpAndSettle();
 
       // 3. Rola até a seção Contato para inspecionar card gradiente e formulário
