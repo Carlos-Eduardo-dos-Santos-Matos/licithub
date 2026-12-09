@@ -16,6 +16,11 @@ class ArquivoSelecionadoWeb {
   });
 }
 
+/// Abre uma URL externa em nova aba no navegador via package:web.
+void abrirUrlEmNovaAba(String url) {
+  web.window.open(url, '_blank');
+}
+
 /// Inicia o download de [bytes] no navegador moderno via package:web.
 void baixarBytesNoNavegador(Uint8List bytes, String nomeArquivo) {
   final partes = <web.BlobPart>[bytes.toJS].toJS;

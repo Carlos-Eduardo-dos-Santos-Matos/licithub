@@ -1033,6 +1033,43 @@ Future<void> excluirDocumentoEmpresa(String id) async {
   );
 }
 
+FutureRegistro criarCheckoutMercadoPago({
+  required String planoId,
+  required String titulo,
+  required double valor,
+  String? emailPagador,
+}) async {
+  final payload = <String, dynamic>{
+    'planoId': planoId,
+    'titulo': titulo,
+    'valor': valor,
+    if (emailPagador != null && emailPagador.trim().isNotEmpty)
+      'emailPagador': emailPagador.trim(),
+  };
+
+  final response = await http
+      .post(
+        Uri.parse('$apiUsuariosUrl/api/pagamentos/checkout'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      )
+      .timeout(const Duration(seconds: 20));
+
+  if (response.statusCode == 200 || response.statusCode == 201) {
+    final decoded = jsonDecode(response.body);
+    if (decoded is RegistroJson) {
+      return decoded;
+    }
+    throw Exception('Resposta inesperada do servidor de pagamentos.');
+  }
+
+  final erro = _extrairMensagemErro(
+    response.body,
+    'Não foi possível iniciar o checkout no Mercado Pago (HTTP ${response.statusCode}).',
+  );
+  throw Exception(erro);
+}
+
 String _extrairMensagemErro(String body, String padrao) {
   try {
     final json = jsonDecode(body);

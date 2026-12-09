@@ -186,6 +186,19 @@ class CoresPainel {
 class TemaApp {
   const TemaApp._();
 
+  // Paleta institucional oficial (GovTech / SaaS B2B)
+  static const Color brancoPuro = Color(0xFFFFFFFF);
+  static const Color geloClaro = Color(0xFFF8FAFC);
+  static const Color geloSuave = Color(0xFFF1F5F9);
+  static const Color bordaSutil = Color(0xFFE2E8F0);
+  static const Color pretoProfundo = Color(0xFF0F172A);
+  static const Color ardosiaTexto = Color(0xFF334155);
+  static const Color azulMarinhoProfundo = Color(0xFF061B49);
+  static const Color azulMarinho = Color(0xFF0A2547);
+  static const Color azulRoyal = Color(0xFF004CA3);
+  static const Color azulRoyalVivo = Color(0xFF2563EB);
+  static const Color verdeStatusAtivo = Color(0xFF16A34A);
+
   static const String fonteSerifada = 'Libre Baskerville';
   static const String fonteSemSerifa = 'IBM Plex Sans';
 
@@ -206,30 +219,30 @@ class TemaApp {
       brightness: Brightness.light,
       fontFamily: fonteSemSerifa,
       fontFamilyFallback: fallbackSemSerifa,
-      scaffoldBackgroundColor: const Color(0xFFF4F7F9),
-      cardColor: Colors.white,
-      dividerColor: const Color(0xFFE2E8F0),
-      primaryColor: const Color(0xFF004CA3),
+      scaffoldBackgroundColor: geloClaro,
+      cardColor: brancoPuro,
+      dividerColor: bordaSutil,
+      primaryColor: azulRoyal,
       colorScheme: const ColorScheme.light(
-        primary: Color(0xFF004CA3),
-        secondary: Color(0xFF0F172A),
-        surface: Colors.white,
-        onSurface: Color(0xFF0F172A),
+        primary: azulRoyal,
+        secondary: azulMarinho,
+        surface: brancoPuro,
+        onSurface: pretoProfundo,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: Colors.white,
-        selectedColor: const Color(0xFFDBEAFE),
-        checkmarkColor: const Color(0xFF004CA3),
+        backgroundColor: brancoPuro,
+        selectedColor: const Color(0xFFEFF6FF),
+        checkmarkColor: azulRoyal,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const BorderSide(color: Color(0xFF004CA3), width: 1.2);
+            return const BorderSide(color: azulRoyal, width: 1.2);
           }
-          return const BorderSide(color: Color(0xFFCBD5E1), width: 1.0);
+          return const BorderSide(color: bordaSutil, width: 1.0);
         }),
         labelStyle: const TextStyle(
           fontFamily: fonteSemSerifa,
-          color: Color(0xFF0F294A),
+          color: azulMarinho,
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
@@ -241,15 +254,15 @@ class TemaApp {
           fontFamilyFallback: fallbackSerifada,
           fontSize: 26,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF0F172A),
+          color: pretoProfundo,
         ),
         bodyLarge: TextStyle(
           fontFamily: fonteSemSerifa,
-          color: Color(0xFF1E293B),
+          color: pretoProfundo,
         ),
         bodyMedium: TextStyle(
           fontFamily: fonteSemSerifa,
-          color: Color(0xFF334155),
+          color: ardosiaTexto,
         ),
         labelLarge: TextStyle(
           fontFamily: fonteSemSerifa,

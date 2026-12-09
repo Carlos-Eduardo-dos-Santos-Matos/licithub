@@ -13,6 +13,8 @@ class ArquivoSelecionadoWeb {
 }
 
 /// Stub para ambientes não-web (ex.: testes unitários de VM).
+void abrirUrlEmNovaAba(String url) {}
+
 void baixarBytesNoNavegador(Uint8List bytes, String nomeArquivo) {}
 
 Future<ArquivoSelecionadoWeb?> selecionarArquivoNoNavegador({
