@@ -327,12 +327,16 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final corFundoPainel =
-        isDark ? const Color(0xFF0B1120) : const Color(0xFFF4F7F9);
-    final corBarraSuperior =
-        isDark ? const Color(0xFF11192C) : Colors.white;
-    final corBorda =
-        isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
+    final altoContraste = acessibilidadeApp.altoContraste;
+    final corFundoPainel = altoContraste
+        ? const Color(0xFF000000)
+        : (isDark ? const Color(0xFF0B1120) : const Color(0xFFF4F7F9));
+    final corBarraSuperior = altoContraste
+        ? const Color(0xFF000000)
+        : (isDark ? const Color(0xFF11192C) : Colors.white);
+    final corBorda = altoContraste
+        ? const Color(0xFFFFFF00)
+        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0));
 
     final List<Widget> pages = [
       TelaDashboard(
@@ -496,29 +500,50 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     required bool isVeryCompact,
     required bool mostrarBuscaGlobal,
   }) {
-    final corTexto = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final corSubtexto =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final corCampoBusca =
-        isDark ? const Color(0xFF182236) : const Color(0xFFF1F5F9);
+    final altoContraste = acessibilidadeApp.altoContraste;
+    const corAmareloHc = Color(0xFFFFFF00);
+    final corTexto = altoContraste
+        ? Colors.white
+        : (isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A));
+    final corSubtexto = altoContraste
+        ? Colors.white
+        : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
+    final corCampoBusca = altoContraste
+        ? const Color(0xFF000000)
+        : (isDark ? const Color(0xFF182236) : const Color(0xFFF1F5F9));
+    final corFocoTeclado = altoContraste
+        ? corAmareloHc
+        : (isDark ? const Color(0xFF60A5FA) : const Color(0xFF004CA3));
+    final larguraBorda = altoContraste ? 2.0 : 1.0;
     final iniciais = SessaoUsuario.nomeUsuario.trim().isNotEmpty
         ? SessaoUsuario.nomeUsuario.trim()[0].toUpperCase()
         : 'U';
 
     return Container(
-      height: 64,
+      height: 68,
       padding: EdgeInsets.symmetric(horizontal: isVeryCompact ? 12 : 24),
       decoration: BoxDecoration(
         color: corFundo,
-        border: Border(bottom: BorderSide(color: corBorda)),
+        border: Border(
+          bottom: BorderSide(color: corBorda, width: larguraBorda),
+        ),
       ),
       child: Row(
         children: [
           if (isCompact) ...[
-            IconButton(
-              tooltip: 'Abrir menu',
-              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-              icon: Icon(Icons.menu_rounded, color: corTexto, size: 22),
+            Semantics(
+              button: true,
+              label: 'Abrir menu lateral de navegação',
+              child: IconButton(
+                tooltip: 'Abrir menu lateral de navegação',
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                icon: Icon(
+                  Icons.menu_rounded,
+                  color: altoContraste ? corAmareloHc : corTexto,
+                  size: 22,
+                ),
+              ),
             ),
             const SizedBox(width: 4),
           ],
@@ -626,111 +651,154 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           ],
           const Spacer(),
           if (!isVeryCompact) ...[
-            Tooltip(
-              message: acessibilidadeApp.ocultarDadosSensiveis
+            _BotaoTopoAcessivel(
+              semanticLabel: acessibilidadeApp.ocultarDadosSensiveis
+                  ? 'Proteção LGPD ativa: CNPJ mascarado. Ative para revelar dados sensíveis'
+                  : 'Proteção LGPD desativada: CNPJ visível. Ative para mascarar dados sensíveis',
+              tooltip: acessibilidadeApp.ocultarDadosSensiveis
                   ? 'LGPD Ativa: Dados sensíveis mascarados (clique para revelar)'
                   : 'Dados sensíveis visíveis (clique para proteger)',
-              child: InkWell(
-                onTap: () => acessibilidadeApp.alternarProtecaoDados(),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+              toggled: acessibilidadeApp.ocultarDadosSensiveis,
+              corFundo: altoContraste
+                  ? const Color(0xFF000000)
+                  : (isDark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFEEF3FA)),
+              corBorda: altoContraste
+                  ? corAmareloHc
+                  : (isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFD6E0EE)),
+              corFoco: corFocoTeclado,
+              larguraBorda: larguraBorda,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              onTap: () => acessibilidadeApp.alternarProtecaoDados(),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    acessibilidadeApp.ocultarDadosSensiveis
+                        ? Icons.shield_outlined
+                        : Icons.visibility_outlined,
+                    size: 16,
+                    color: altoContraste
+                        ? corAmareloHc
+                        : (isDark
+                            ? const Color(0xFF60A5FA)
+                            : const Color(0xFF2563EB)),
                   ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFEEF3FA),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isDark
-                          ? const Color(0xFF334155)
-                          : const Color(0xFFD6E0EE),
+                  const SizedBox(width: 6),
+                  Text(
+                    acessibilidadeApp.mascararCnpj(
+                      SessaoUsuario.cnpjEmpresa,
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: corTexto,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        acessibilidadeApp.ocultarDadosSensiveis
-                            ? Icons.shield_outlined
-                            : Icons.visibility_outlined,
-                        size: 15,
-                        color: isDark
-                            ? const Color(0xFF60A5FA)
-                            : const Color(0xFF2563EB),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        acessibilidadeApp.mascararCnpj(
-                          SessaoUsuario.cnpjEmpresa,
-                        ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: corTexto,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
           ],
-          Semantics(
-            label: isDark ? 'Ativar modo claro' : 'Ativar modo escuro',
-            button: true,
-            child: Tooltip(
-              message: isDark
-                  ? 'Alternar para Modo Claro'
-                  : 'Alternar para Modo Escuro',
-              child: InkWell(
-                onTap: () => acessibilidadeApp.alternarTema(),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isVeryCompact ? 8 : 10,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF182236)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: corBorda),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isDark
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                        size: 17,
-                        color: corTexto,
-                      ),
-                      if (!isCompact) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          isDark ? 'Modo Claro' : 'Modo Escuro',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: corTexto,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+          _BotaoTopoAcessivel(
+            key: const Key('botao_alto_contraste_topo'),
+            semanticLabel: altoContraste
+                ? 'Desativar modo de alto contraste'
+                : 'Ativar modo de alto contraste',
+            tooltip: altoContraste
+                ? 'Alto Contraste ativo (clique para desativar)'
+                : 'Ativar Modo de Alto Contraste (WCAG 21:1)',
+            toggled: altoContraste,
+            corFundo: altoContraste
+                ? corAmareloHc
+                : (isDark ? const Color(0xFF182236) : const Color(0xFFF8FAFC)),
+            corBorda: altoContraste ? corAmareloHc : corBorda,
+            corFoco: corFocoTeclado,
+            larguraBorda: altoContraste ? 2.0 : 1.0,
+            padding: EdgeInsets.symmetric(
+              horizontal: isVeryCompact ? 10 : 12,
+              vertical: 8,
+            ),
+            onTap: () => acessibilidadeApp.alternarAltoContraste(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.contrast_rounded,
+                  size: 18,
+                  color: altoContraste ? const Color(0xFF000000) : corTexto,
                 ),
-              ),
+                if (!isCompact) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    altoContraste ? 'Alto Contraste: ON' : 'Alto Contraste',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          altoContraste ? const Color(0xFF000000) : corTexto,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          _BotaoTopoAcessivel(
+            semanticLabel: isDark
+                ? 'Alternar para modo claro'
+                : 'Alternar para modo escuro',
+            tooltip: isDark
+                ? 'Alternar para Modo Claro'
+                : 'Alternar para Modo Escuro',
+            toggled: isDark,
+            corFundo: altoContraste
+                ? const Color(0xFF000000)
+                : (isDark ? const Color(0xFF182236) : const Color(0xFFF8FAFC)),
+            corBorda: corBorda,
+            corFoco: corFocoTeclado,
+            larguraBorda: larguraBorda,
+            padding: EdgeInsets.symmetric(
+              horizontal: isVeryCompact ? 10 : 12,
+              vertical: 8,
+            ),
+            onTap: () async {
+              if (altoContraste) {
+                await acessibilidadeApp.definirAltoContraste(false);
+              }
+              await acessibilidadeApp.alternarTema();
+            },
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isDark
+                      ? Icons.light_mode_outlined
+                      : Icons.dark_mode_outlined,
+                  size: 18,
+                  color: altoContraste ? corAmareloHc : corTexto,
+                ),
+                if (!isCompact) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    isDark ? 'Modo Claro' : 'Modo Escuro',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: corTexto,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
           _buildBotaoNotificacoes(
             isDark: isDark,
+            altoContraste: altoContraste,
             corTexto: corTexto,
             corSubtexto: corSubtexto,
             corBorda: corBorda,
@@ -738,9 +806,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           SizedBox(width: isVeryCompact ? 8 : 14),
           Container(width: 1, height: 26, color: corBorda),
           SizedBox(width: isVeryCompact ? 8 : 14),
-          PopupMenuButton<String>(
-            tooltip: 'Menu da conta e perfil',
-            offset: const Offset(0, 48),
+          Semantics(
+            button: true,
+            label: 'Menu da conta e perfil de usuário',
+            child: PopupMenuButton<String>(
+              tooltip: 'Menu da conta e perfil',
+              offset: const Offset(0, 48),
             onSelected: (valor) {
               if (valor == 'perfil') {
                 _abrirModalPerfil();
@@ -860,34 +931,38 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 ),
               ),
             ],
-            child: Row(
-              children: [
-                _buildAvatarUsuario(iniciais, raio: 18),
-                if (!isVeryCompact) ...[
-                  const SizedBox(width: 10),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        SessaoUsuario.nomeUsuario,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: corTexto,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Row(
+                children: [
+                  _buildAvatarUsuario(iniciais, raio: 18),
+                  if (!isVeryCompact) ...[
+                    const SizedBox(width: 10),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          SessaoUsuario.nomeUsuario,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: corTexto,
+                          ),
                         ),
-                      ),
-                      Text(
-                        SessaoUsuario.razaoSocial,
-                        style: TextStyle(fontSize: 11, color: corSubtexto),
-                      ),
-                    ],
-                  ),
+                        Text(
+                          SessaoUsuario.razaoSocial,
+                          style: TextStyle(fontSize: 11, color: corSubtexto),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Icon(Icons.keyboard_arrow_down, size: 18, color: corSubtexto),
                 ],
-                const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down, size: 18, color: corSubtexto),
-              ],
+              ),
             ),
+          ),
           ),
         ],
       ),
@@ -896,16 +971,23 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
   Widget _buildBotaoNotificacoes({
     required bool isDark,
+    required bool altoContraste,
     required Color corTexto,
     required Color corSubtexto,
     required Color corBorda,
   }) {
     final qtdNaoLidas = _notificacoesLidas ? 0 : _notificacoes.length;
+    const corAmareloHc = Color(0xFFFFFF00);
 
-    return PopupMenuButton<String>(
-      tooltip: 'Notificações e alertas',
-      offset: const Offset(0, 46),
-      constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
+    return Semantics(
+      button: true,
+      label: qtdNaoLidas > 0
+          ? 'Notificações e alertas, $qtdNaoLidas não lidas'
+          : 'Notificações e alertas, nenhuma pendente',
+      child: PopupMenuButton<String>(
+        tooltip: 'Notificações e alertas',
+        offset: const Offset(0, 48),
+        constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
       onSelected: (valor) {
         if (valor == 'marcar_lidas') {
           setState(() => _notificacoesLidas = true);
@@ -1053,11 +1135,18 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         return itens;
       },
       child: Container(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        alignment: Alignment.center,
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF182236) : const Color(0xFFF8FAFC),
+          color: altoContraste
+              ? const Color(0xFF000000)
+              : (isDark ? const Color(0xFF182236) : const Color(0xFFF8FAFC)),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: corBorda),
+          border: Border.all(
+            color: corBorda,
+            width: altoContraste ? 2 : 1,
+          ),
         ),
         child: Stack(
           clipBehavior: Clip.none,
@@ -1066,8 +1155,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               qtdNaoLidas > 0
                   ? Icons.notifications_active_outlined
                   : Icons.notifications_outlined,
-              size: 18,
-              color: corTexto,
+              size: 19,
+              color: altoContraste ? corAmareloHc : corTexto,
             ),
             if (qtdNaoLidas > 0)
               Positioned(
@@ -1078,14 +1167,18 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     horizontal: 4.5,
                     vertical: 1,
                   ),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
+                  decoration: BoxDecoration(
+                    color: altoContraste
+                        ? corAmareloHc
+                        : const Color(0xFFEF4444),
                     shape: BoxShape.circle,
                   ),
                   child: Text(
                     qtdNaoLidas > 9 ? '9+' : '$qtdNaoLidas',
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: altoContraste
+                          ? const Color(0xFF000000)
+                          : Colors.white,
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1094,6 +1187,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1513,9 +1607,105 @@ class _DialogPreferenciasSistema extends StatelessWidget {
                         ),
                       ],
                       selected: {acessibilidadeApp.themeMode},
-                      onSelectionChanged: (sel) {
-                        acessibilidadeApp.definirModoTema(sel.first);
+                      onSelectionChanged: (sel) async {
+                        if (acessibilidadeApp.altoContraste) {
+                          await acessibilidadeApp.definirAltoContraste(false);
+                        }
+                        await acessibilidadeApp.definirModoTema(sel.first);
                       },
+                    ),
+                    const SizedBox(height: 16),
+                    Semantics(
+                      toggled: acessibilidadeApp.altoContraste,
+                      label:
+                          'Modo de Alto Contraste WCAG 21 para 1. ${acessibilidadeApp.altoContraste ? "Ativo" : "Desativado"}',
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.superficieElevada,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: acessibilidadeApp.altoContraste
+                                ? const Color(0xFFFFFF00)
+                                : c.borda,
+                            width: acessibilidadeApp.altoContraste ? 2 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.contrast_rounded,
+                              size: 20,
+                              color: acessibilidadeApp.altoContraste
+                                  ? const Color(0xFFFFFF00)
+                                  : c.destaque,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'Alto Contraste',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
+                                          color: c.texto,
+                                        ),
+                                      ),
+                                      if (acessibilidadeApp.altoContraste) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFFFF00),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: const Text(
+                                            'ATIVO',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF000000),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Preto puro, branco e destaques amarelos (WCAG/eMAG 21:1).',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: c.textoSecundario,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Tooltip(
+                              message: acessibilidadeApp.altoContraste
+                                  ? 'Desativar Alto Contraste'
+                                  : 'Ativar Alto Contraste',
+                              child: SwitchPadrao(
+                                value: acessibilidadeApp.altoContraste,
+                                onChanged: (ativo) =>
+                                    acessibilidadeApp.definirAltoContraste(ativo),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -1548,14 +1738,22 @@ class _DialogPreferenciasSistema extends StatelessWidget {
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Diminuir fonte',
-                          onPressed: acessibilidadeApp.escalaFonte <= 0.9
-                              ? null
-                              : () => acessibilidadeApp.diminuirFonte(),
-                          icon: const Icon(
-                            Icons.remove_circle_outline,
-                            size: 20,
+                        Semantics(
+                          button: true,
+                          label: 'Diminuir tamanho da fonte',
+                          child: IconButton(
+                            tooltip: 'Diminuir tamanho da fonte',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            onPressed: acessibilidadeApp.escalaFonte <= 0.9
+                                ? null
+                                : () => acessibilidadeApp.diminuirFonte(),
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 20,
+                            ),
                           ),
                         ),
                         Text(
@@ -1566,12 +1764,20 @@ class _DialogPreferenciasSistema extends StatelessWidget {
                             color: c.texto,
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Aumentar fonte',
-                          onPressed: acessibilidadeApp.escalaFonte >= 1.3
-                              ? null
-                              : () => acessibilidadeApp.aumentarFonte(),
-                          icon: const Icon(Icons.add_circle_outline, size: 20),
+                        Semantics(
+                          button: true,
+                          label: 'Aumentar tamanho da fonte',
+                          child: IconButton(
+                            tooltip: 'Aumentar tamanho da fonte',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            onPressed: acessibilidadeApp.escalaFonte >= 1.3
+                                ? null
+                                : () => acessibilidadeApp.aumentarFonte(),
+                            icon: const Icon(Icons.add_circle_outline, size: 20),
+                          ),
                         ),
                         TextButton(
                           onPressed: acessibilidadeApp.escalaFonte == 1.0
@@ -1634,14 +1840,95 @@ class _DialogPreferenciasSistema extends StatelessWidget {
             ElevatedButton(
               onPressed: () => Navigator.of(context).pop(),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF004CA3),
-                foregroundColor: Colors.white,
+                backgroundColor: acessibilidadeApp.altoContraste
+                    ? const Color(0xFFFFFF00)
+                    : const Color(0xFF004CA3),
+                foregroundColor: acessibilidadeApp.altoContraste
+                    ? const Color(0xFF000000)
+                    : Colors.white,
               ),
               child: const Text('Fechar'),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Botão interativo acessível para a barra superior:
+/// garante área mínima de 44x44 px (WCAG 2.1 AA / eMAG), contorno de foco visível
+/// para navegação por teclado (Tab/Enter), `Semantics` e `Tooltip` em português.
+class _BotaoTopoAcessivel extends StatefulWidget {
+  final String semanticLabel;
+  final String tooltip;
+  final bool? toggled;
+  final Color corFundo;
+  final Color corBorda;
+  final Color corFoco;
+  final double larguraBorda;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback onTap;
+  final Widget child;
+
+  const _BotaoTopoAcessivel({
+    super.key,
+    required this.semanticLabel,
+    required this.tooltip,
+    this.toggled,
+    required this.corFundo,
+    required this.corBorda,
+    required this.corFoco,
+    required this.larguraBorda,
+    required this.padding,
+    required this.onTap,
+    required this.child,
+  });
+
+  @override
+  State<_BotaoTopoAcessivel> createState() => _BotaoTopoAcessivelState();
+}
+
+class _BotaoTopoAcessivelState extends State<_BotaoTopoAcessivel> {
+  bool _focado = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      toggled: widget.toggled,
+      label: widget.semanticLabel,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            onFocusChange: (focado) {
+              if (_focado != focado && mounted) {
+                setState(() => _focado = focado);
+              }
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Container(
+                alignment: Alignment.center,
+                padding: widget.padding,
+                decoration: BoxDecoration(
+                  color: widget.corFundo,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _focado ? widget.corFoco : widget.corBorda,
+                    width: _focado ? 2.5 : widget.larguraBorda,
+                  ),
+                ),
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

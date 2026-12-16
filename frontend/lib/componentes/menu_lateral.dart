@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../configuracoes/tema_app.dart';
 import 'logo_licithub.dart';
 
 /// Barra lateral (Sidebar) executiva minimalista do painel interno do LicitHub,
@@ -105,6 +106,8 @@ class _MenuLateralState extends State<MenuLateral>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final altoContraste = acessibilidadeApp.altoContraste;
+    const corAmareloHc = Color(0xFFFFFF00);
 
     return MouseRegion(
       onEnter: (_) => _aoEntrarMouse(),
@@ -122,27 +125,34 @@ class _MenuLateralState extends State<MenuLateral>
           return Container(
             width: larguraAtual,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0.0, 0.55, 1.0],
-                colors: isDark
-                    ? const [
-                        Color(0xFF08142C),
-                        Color(0xFF0B2554),
-                        Color(0xFF0E3270),
-                      ]
-                    : const [
-                        Color(0xFF061E4E),
-                        Color(0xFF0048A5),
-                        Color(0xFF005EC4),
-                      ],
-              ),
-              border: isDark
+              color: altoContraste ? const Color(0xFF000000) : null,
+              gradient: altoContraste
+                  ? null
+                  : LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.55, 1.0],
+                      colors: isDark
+                          ? const [
+                              Color(0xFF08142C),
+                              Color(0xFF0B2554),
+                              Color(0xFF0E3270),
+                            ]
+                          : const [
+                              Color(0xFF061E4E),
+                              Color(0xFF0048A5),
+                              Color(0xFF005EC4),
+                            ],
+                    ),
+              border: altoContraste
                   ? const Border(
-                      right: BorderSide(color: Color(0xFF1E293B), width: 1),
+                      right: BorderSide(color: corAmareloHc, width: 2),
                     )
-                  : null,
+                  : (isDark
+                      ? const Border(
+                          right: BorderSide(color: Color(0xFF1E293B), width: 1),
+                        )
+                      : null),
             ),
             child: ClipRect(
               child: OverflowBox(
@@ -385,29 +395,53 @@ class _MenuLateralState extends State<MenuLateral>
     required double alphaTexto,
     required bool estaCompacta,
   }) {
-    final corStatus = widget.sincronizandoPncp
-        ? const Color(0xFFFBBF24)
-        : const Color(0xFF34D399);
+    final altoContraste = acessibilidadeApp.altoContraste;
+    const corAmareloHc = Color(0xFFFFFF00);
+    final corStatus = altoContraste
+        ? corAmareloHc
+        : (widget.sincronizandoPncp
+            ? const Color(0xFFFBBF24)
+            : const Color(0xFF34D399));
 
-    final card = SizedBox(
-      width: larguraAtual,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.sincronizandoPncp ? null : widget.aoSincronizarPncp,
-            borderRadius: BorderRadius.circular(10),
-            hoverColor: Colors.white.withValues(alpha: 0.10),
-            child: Container(
-              height: 48,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
+    final labelPncp = widget.sincronizandoPncp
+        ? 'Sincronizando licitações do PNCP'
+        : 'Sincronizar licitações do PNCP agora';
+
+    final card = Semantics(
+      button: true,
+      enabled: !widget.sincronizandoPncp,
+      label: labelPncp,
+      child: Tooltip(
+        message: labelPncp,
+        child: SizedBox(
+          width: larguraAtual,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.sincronizandoPncp ? null : widget.aoSincronizarPncp,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.14),
-                ),
-              ),
+                hoverColor: altoContraste
+                    ? const Color(0xFF000000)
+                    : Colors.white.withValues(alpha: 0.10),
+                focusColor: altoContraste
+                    ? corAmareloHc.withValues(alpha: 0.20)
+                    : Colors.white.withValues(alpha: 0.18),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: altoContraste
+                        ? const Color(0xFF000000)
+                        : Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: altoContraste
+                          ? corAmareloHc
+                          : Colors.white.withValues(alpha: 0.14),
+                      width: altoContraste ? 2 : 1,
+                    ),
+                  ),
               child: ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.centerLeft,
@@ -512,15 +546,11 @@ class _MenuLateralState extends State<MenuLateral>
           ),
         ),
       ),
+    ),
+    ),
     );
 
-    if (!estaCompacta) return card;
-    return Tooltip(
-      message: widget.sincronizandoPncp
-          ? 'Sincronizando PNCP...'
-          : 'Sincronizar PNCP',
-      child: card,
-    );
+    return card;
   }
 
   Widget _construirItemMenu({
@@ -536,28 +566,47 @@ class _MenuLateralState extends State<MenuLateral>
   }) {
     final isSelected =
         widget.indiceSelecionado == index && !widget.exibindoDetalhes;
+    final altoContraste = acessibilidadeApp.altoContraste;
+    const corAmareloHc = Color(0xFFFFFF00);
+    final labelItem = badgeCount > 0 ? '$title ($badgeCount)' : title;
 
-    final item = SizedBox(
-      width: larguraAtual,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2.5),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => widget.aoSelecionarItem(index),
-            borderRadius: BorderRadius.circular(9),
-            hoverColor: Colors.white.withValues(alpha: 0.09),
-            splashColor: Colors.white.withValues(alpha: 0.14),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOut,
-              height: 42,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? Colors.white.withValues(alpha: 0.15)
-                    : Colors.transparent,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: 'Ir para $labelItem',
+      child: Tooltip(
+        message: estaCompacta ? labelItem : 'Abrir seção $title',
+        child: SizedBox(
+          width: larguraAtual,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2.5),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => widget.aoSelecionarItem(index),
                 borderRadius: BorderRadius.circular(9),
-              ),
+                hoverColor: altoContraste
+                    ? const Color(0xFF000000)
+                    : Colors.white.withValues(alpha: 0.09),
+                focusColor: altoContraste
+                    ? corAmareloHc.withValues(alpha: 0.22)
+                    : Colors.white.withValues(alpha: 0.18),
+                splashColor: Colors.white.withValues(alpha: 0.14),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: altoContraste
+                        ? const Color(0xFF000000)
+                        : (isSelected
+                            ? Colors.white.withValues(alpha: 0.15)
+                            : Colors.transparent),
+                    borderRadius: BorderRadius.circular(9),
+                    border: altoContraste && isSelected
+                        ? Border.all(color: corAmareloHc, width: 2)
+                        : null,
+                  ),
               child: ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.centerLeft,
@@ -680,12 +729,8 @@ class _MenuLateralState extends State<MenuLateral>
           ),
         ),
       ),
-    );
-
-    if (!estaCompacta) return item;
-    return Tooltip(
-      message: badgeCount > 0 ? '$title ($badgeCount)' : title,
-      child: item,
+    ),
+    ),
     );
   }
 
@@ -698,52 +743,73 @@ class _MenuLateralState extends State<MenuLateral>
     required bool estaCompacta,
     required VoidCallback? onTap,
   }) {
-    final acao = SizedBox(
-      width: larguraAtual,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: key,
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(9),
-            hoverColor: Colors.white.withValues(alpha: 0.09),
-            splashColor: Colors.white.withValues(alpha: 0.14),
-            child: SizedBox(
-              height: 40,
-              child: ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.centerLeft,
-                  minWidth: _larguraExpandida - 24,
-                  maxWidth: _larguraExpandida - 24,
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: _larguraRecolhida - 24,
-                        child: Center(
-                          child: Icon(
-                            icon,
-                            color: const Color(0xFFD6E6FF),
-                            size: 19,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Opacity(
-                          opacity: alphaTexto,
-                          child: Text(
-                            title,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w400,
-                              color: Color(0xFFD6E6FF),
+    final altoContraste = acessibilidadeApp.altoContraste;
+    const corAmareloHc = Color(0xFFFFFF00);
+
+    return Semantics(
+      button: true,
+      label: title,
+      child: Tooltip(
+        message: title,
+        child: SizedBox(
+          width: larguraAtual,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: key,
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(9),
+                hoverColor: altoContraste
+                    ? const Color(0xFF000000)
+                    : Colors.white.withValues(alpha: 0.09),
+                focusColor: altoContraste
+                    ? corAmareloHc.withValues(alpha: 0.22)
+                    : Colors.white.withValues(alpha: 0.18),
+                splashColor: Colors.white.withValues(alpha: 0.14),
+                child: SizedBox(
+                  height: 44,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.centerLeft,
+                      minWidth: _larguraExpandida - 24,
+                      maxWidth: _larguraExpandida - 24,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: _larguraRecolhida - 24,
+                            child: Center(
+                              child: Icon(
+                                icon,
+                                color: altoContraste
+                                    ? corAmareloHc
+                                    : const Color(0xFFD6E6FF),
+                                size: 19,
+                              ),
                             ),
                           ),
-                        ),
+                          Expanded(
+                            child: Opacity(
+                              opacity: alphaTexto,
+                              child: Text(
+                                title,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: altoContraste
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: altoContraste
+                                      ? Colors.white
+                                      : const Color(0xFFD6E6FF),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -752,8 +818,5 @@ class _MenuLateralState extends State<MenuLateral>
         ),
       ),
     );
-
-    if (!estaCompacta) return acao;
-    return Tooltip(message: title, child: acao);
   }
 }

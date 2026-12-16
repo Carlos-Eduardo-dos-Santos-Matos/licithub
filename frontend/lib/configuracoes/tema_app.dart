@@ -6,15 +6,18 @@ class ControladorAcessibilidade extends ChangeNotifier {
   static const _kTemaModo = 'licithub_tema_modo';
   static const _kEscalaFonte = 'licithub_escala_fonte';
   static const _kOcultarSensiveis = 'licithub_ocultar_sensiveis';
+  static const _kAltoContraste = 'licithub_alto_contraste';
 
   ThemeMode _themeMode = ThemeMode.light;
   double _escalaFonte = 1.0;
   bool _ocultarDadosSensiveis = true;
+  bool _altoContraste = false;
 
   bool get modoEscuro => _themeMode == ThemeMode.dark;
   ThemeMode get themeMode => _themeMode;
   double get escalaFonte => _escalaFonte;
   bool get ocultarDadosSensiveis => _ocultarDadosSensiveis;
+  bool get altoContraste => _altoContraste;
 
   Future<void> carregarPreferencias() async {
     final prefs = await SharedPreferences.getInstance();
@@ -31,7 +34,20 @@ class ControladorAcessibilidade extends ChangeNotifier {
     }
     _escalaFonte = prefs.getDouble(_kEscalaFonte) ?? 1.0;
     _ocultarDadosSensiveis = prefs.getBool(_kOcultarSensiveis) ?? true;
+    _altoContraste = prefs.getBool(_kAltoContraste) ?? false;
     notifyListeners();
+  }
+
+  Future<void> definirAltoContraste(bool ativo) async {
+    if (_altoContraste == ativo) return;
+    _altoContraste = ativo;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAltoContraste, _altoContraste);
+  }
+
+  Future<void> alternarAltoContraste() async {
+    await definirAltoContraste(!_altoContraste);
   }
 
   Future<void> definirModoTema(ThemeMode modo) async {
@@ -178,8 +194,28 @@ class CoresPainel {
     sombra: Color(0x33000000),
   );
 
-  static CoresPainel of(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? noturno : claro;
+  static const CoresPainel altoContraste = CoresPainel._(
+    escuro: true,
+    superficie: Color(0xFF000000),
+    superficieElevada: Color(0xFF000000),
+    borda: Color(0xFFFFFF00),
+    texto: Color(0xFFFFFFFF),
+    textoSecundario: Color(0xFFFFFFFF),
+    textoSutil: Color(0xFFFFFF00),
+    destaque: Color(0xFFFFFF00),
+    destaqueFundo: Color(0xFF000000),
+    sucesso: Color(0xFFFFFF00),
+    alertaFundo: Color(0xFF000000),
+    alertaBorda: Color(0xFFFFFF00),
+    alertaTexto: Color(0xFFFFFF00),
+    alertaIcone: Color(0xFFFFFF00),
+    sombra: Colors.transparent,
+  );
+
+  static CoresPainel of(BuildContext context) {
+    if (acessibilidadeApp.altoContraste) return altoContraste;
+    return Theme.of(context).brightness == Brightness.dark ? noturno : claro;
+  }
 }
 
 /// Configurações centralizadas de tema, cores e tipografia do LicitHub.
@@ -223,11 +259,53 @@ class TemaApp {
       cardColor: brancoPuro,
       dividerColor: bordaSutil,
       primaryColor: azulRoyal,
+      focusColor: azulRoyalVivo.withValues(alpha: 0.22),
       colorScheme: const ColorScheme.light(
         primary: azulRoyal,
         secondary: azulMarinho,
         surface: brancoPuro,
         onSurface: pretoProfundo,
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: azulRoyalVivo, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: pretoProfundo, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: azulRoyalVivo, width: 2);
+            }
+            return null;
+          }),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: azulRoyalVivo, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: brancoPuro,
@@ -317,10 +395,36 @@ class TemaApp {
         style: OutlinedButton.styleFrom(
           foregroundColor: const Color(0xFF93C5FD),
           side: const BorderSide(color: Color(0xFF334155)),
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Color(0xFF93C5FD), width: 2);
+            }
+            return const BorderSide(color: Color(0xFF334155));
+          }),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)),
+        style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD))
+            .copyWith(
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Color(0xFF93C5FD), width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: Color(0xFF93C5FD), width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: const Color(0xFF131C2E),
@@ -348,6 +452,230 @@ class TemaApp {
         ),
         labelLarge: TextStyle(
           fontFamily: fonteSemSerifa,
+        ),
+      ),
+    );
+  }
+
+  /// Tema opcional de Alto Contraste (WCAG 2.1 AAA / eMAG — razão 21:1):
+  /// fundo e superfícies em preto puro (#000000), textos em branco puro (#FFFFFF),
+  /// bordas de 2px, foco e destaques em amarelo puro (#FFFF00), sem sombras ou transparências.
+  static ThemeData obterTemaAltoContraste() {
+    const preto = Color(0xFF000000);
+    const branco = Color(0xFFFFFFFF);
+    const amarelo = Color(0xFFFFFF00);
+
+    return ThemeData(
+      brightness: Brightness.dark,
+      fontFamily: fonteSemSerifa,
+      fontFamilyFallback: fallbackSemSerifa,
+      scaffoldBackgroundColor: preto,
+      canvasColor: preto,
+      cardColor: preto,
+      dividerColor: amarelo,
+      primaryColor: amarelo,
+      shadowColor: Colors.transparent,
+      focusColor: amarelo,
+      hoverColor: preto,
+      splashColor: preto,
+      highlightColor: preto,
+      colorScheme: const ColorScheme.dark(
+        primary: amarelo,
+        onPrimary: preto,
+        secondary: amarelo,
+        onSecondary: preto,
+        surface: preto,
+        onSurface: branco,
+        outline: amarelo,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: amarelo,
+        thickness: 2,
+      ),
+      iconTheme: const IconThemeData(color: amarelo),
+      cardTheme: CardThemeData(
+        color: preto,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: amarelo, width: 2),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: preto,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: amarelo, width: 2),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: preto,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: amarelo, width: 2),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: preto,
+        labelStyle: const TextStyle(color: branco, fontWeight: FontWeight.w600),
+        hintStyle: const TextStyle(color: branco),
+        prefixIconColor: amarelo,
+        suffixIconColor: amarelo,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: amarelo, width: 2),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: amarelo, width: 2),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: amarelo, width: 3),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: preto,
+        selectedColor: amarelo,
+        checkmarkColor: preto,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        side: const BorderSide(color: amarelo, width: 2),
+        labelStyle: const TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: branco,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: preto,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: const StadiumBorder(),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: const WidgetStatePropertyAll(amarelo),
+          foregroundColor: const WidgetStatePropertyAll(preto),
+          elevation: const WidgetStatePropertyAll(0),
+          shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: branco, width: 3);
+            }
+            return const BorderSide(color: amarelo, width: 2);
+          }),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: fonteSemSerifa,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: const WidgetStatePropertyAll(preto),
+          foregroundColor: const WidgetStatePropertyAll(amarelo),
+          elevation: const WidgetStatePropertyAll(0),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: branco, width: 3);
+            }
+            return const BorderSide(color: amarelo, width: 2);
+          }),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: const WidgetStatePropertyAll(amarelo),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: amarelo, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          foregroundColor: const WidgetStatePropertyAll(amarelo),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return const BorderSide(color: amarelo, width: 2);
+            }
+            return BorderSide.none;
+          }),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          return states.contains(WidgetState.selected) ? preto : branco;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          return states.contains(WidgetState.selected) ? amarelo : preto;
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll(amarelo),
+        trackOutlineWidth: const WidgetStatePropertyAll(2),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected) ? amarelo : preto;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected) ? preto : branco;
+          }),
+          side: const WidgetStatePropertyAll(
+            BorderSide(color: amarelo, width: 2),
+          ),
+        ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: preto,
+        contentTextStyle: TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: amarelo,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: amarelo, width: 2),
+        ),
+      ),
+      textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          fontFamily: fonteSerifada,
+          fontFamilyFallback: fallbackSerifada,
+          fontSize: 26,
+          fontWeight: FontWeight.bold,
+          color: branco,
+        ),
+        bodyLarge: TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: branco,
+        ),
+        bodyMedium: TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: branco,
+        ),
+        labelLarge: TextStyle(
+          fontFamily: fonteSemSerifa,
+          color: branco,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

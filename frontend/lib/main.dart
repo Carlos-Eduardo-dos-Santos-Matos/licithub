@@ -123,12 +123,18 @@ class _LicitHubAppState extends State<LicitHubApp> {
     return ListenableBuilder(
       listenable: acessibilidadeApp,
       builder: (context, _) {
+        final altoContraste = acessibilidadeApp.altoContraste;
         return MaterialApp(
           title: 'LicitHub MVP',
           debugShowCheckedModeBanner: false,
-          theme: TemaApp.obterTemaClaro(),
-          darkTheme: TemaApp.obterTemaEscuro(),
-          themeMode: acessibilidadeApp.themeMode,
+          theme: altoContraste
+              ? TemaApp.obterTemaAltoContraste()
+              : TemaApp.obterTemaClaro(),
+          darkTheme: altoContraste
+              ? TemaApp.obterTemaAltoContraste()
+              : TemaApp.obterTemaEscuro(),
+          themeMode:
+              altoContraste ? ThemeMode.dark : acessibilidadeApp.themeMode,
           builder: (context, child) {
             final media = MediaQuery.of(context);
             return MediaQuery(

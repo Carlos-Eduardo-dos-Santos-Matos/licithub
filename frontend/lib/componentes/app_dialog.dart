@@ -27,13 +27,16 @@ class AppDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = CoresPainel.of(context);
+    final hc = acessibilidadeApp.altoContraste;
 
     return AlertDialog(
       backgroundColor: c.superficie,
       surfaceTintColor: Colors.transparent,
+      shadowColor: hc ? Colors.transparent : null,
+      elevation: hc ? 0 : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: c.borda),
+        side: BorderSide(color: c.borda, width: hc ? 2 : 1),
       ),
       titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
       contentPadding: EdgeInsets.zero,
@@ -168,13 +171,17 @@ class SwitchPadrao extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = CoresPainel.of(context);
+    final hc = acessibilidadeApp.altoContraste;
     return Switch(
       value: value,
       onChanged: onChanged,
-      activeThumbColor: Colors.white,
+      activeThumbColor: hc ? const Color(0xFF000000) : Colors.white,
       activeTrackColor: c.destaque,
-      inactiveThumbColor: c.textoSutil,
-      inactiveTrackColor: c.borda,
+      inactiveThumbColor: hc ? Colors.white : c.textoSutil,
+      inactiveTrackColor: hc ? const Color(0xFF000000) : c.borda,
+      trackOutlineColor:
+          hc ? const WidgetStatePropertyAll(Color(0xFFFFFF00)) : null,
+      trackOutlineWidth: hc ? const WidgetStatePropertyAll(2) : null,
     );
   }
 }
