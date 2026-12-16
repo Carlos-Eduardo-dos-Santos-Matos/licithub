@@ -15,6 +15,8 @@ public class PncpService
     private static readonly TimeZoneInfo FusoBrasilia =
         TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
 
+    private static int _paginaInicialCiclo = 1;
+
     private readonly HttpClient _httpClient;
     private readonly ILogger<PncpService> _logger;
     private readonly int[] _modalidades;
@@ -28,8 +30,8 @@ public class PncpService
         _logger = logger;
         _modalidades = configuration.GetSection("Pncp:Modalidades").Get<int[]>() ?? [6, 8];
         _diasJanelaProposta = Math.Clamp(configuration.GetValue("Pncp:DiasJanelaProposta", 30), 1, 90);
-        _tamanhoPagina = Math.Clamp(configuration.GetValue("Pncp:TamanhoPagina", 50), 10, 50);
-        _maxPaginasPorModalidade = Math.Max(1, configuration.GetValue("Pncp:MaxPaginasPorModalidade", 5));
+        _tamanhoPagina = 50;
+        _maxPaginasPorModalidade = Math.Max(3, configuration.GetValue("Pncp:MaxPaginasPorModalidade", 3));
     }
 
     public async Task<List<ContratacaoPncp>> ObterContratacoesComPropostaAbertaAsync(CancellationToken cancellationToken)
@@ -81,35 +83,45 @@ public class PncpService
             } while (pagina <= totalPaginas);
         }
 
-        // Busca complementar por data de publicação (últimos 7 dias) para garantir resultados recentes
-        var dataInicialPub = hoje.AddDays(-7).ToString("yyyyMMdd");
+        // Busca complementar por data de publicação (últimos 15 dias) com paginação rotativa por ciclo
+        const int paginasPorCiclo = 3;
+        var dataInicialPub = hoje.AddDays(-15).ToString("yyyyMMdd");
         var dataFinalPub = hoje.ToString("yyyyMMdd");
         foreach (var modalidade in _modalidades)
         {
-            var endpointPub = $"v1/contratacoes/publicacao?dataInicial={dataInicialPub}&dataFinal={dataFinalPub}" +
-                              $"&codigoModalidadeContratacao={modalidade}&pagina=1&tamanhoPagina={_tamanhoPagina}";
-
-            var respPub = await _httpClient.GetAsync(endpointPub, cancellationToken);
-            if (!respPub.IsSuccessStatusCode || respPub.StatusCode == HttpStatusCode.NoContent)
-                continue;
-
-            var corpoPub = await respPub.Content.ReadAsStringAsync(cancellationToken);
-            if (string.IsNullOrWhiteSpace(corpoPub))
-                continue;
-
-            var paginaPub = JsonSerializer.Deserialize<PncpRespostaPagina>(corpoPub, OpcoesJson);
-            if (paginaPub?.Data is null)
-                continue;
-
-            foreach (var item in paginaPub.Data)
+            for (var offset = 0; offset < paginasPorCiclo; offset++)
             {
-                var dados = item.Deserialize<ContratacaoPncpDto>(OpcoesJson);
-                if (dados?.NumeroControlePncp is not null && !mapa.ContainsKey(dados.NumeroControlePncp))
+                var paginaAtual = _paginaInicialCiclo + offset;
+                var endpointPub = $"v1/contratacoes/publicacao?dataInicial={dataInicialPub}&dataFinal={dataFinalPub}" +
+                                  $"&codigoModalidadeContratacao={modalidade}&pagina={paginaAtual}&tamanhoPagina={_tamanhoPagina}";
+
+                var respPub = await _httpClient.GetAsync(endpointPub, cancellationToken);
+                if (!respPub.IsSuccessStatusCode || respPub.StatusCode == HttpStatusCode.NoContent)
+                    break;
+
+                var corpoPub = await respPub.Content.ReadAsStringAsync(cancellationToken);
+                if (string.IsNullOrWhiteSpace(corpoPub))
+                    break;
+
+                var paginaPub = JsonSerializer.Deserialize<PncpRespostaPagina>(corpoPub, OpcoesJson);
+                if (paginaPub?.Data is null || paginaPub.Data.Count == 0)
+                    break;
+
+                foreach (var item in paginaPub.Data)
                 {
-                    mapa[dados.NumeroControlePncp] = new ContratacaoPncp(dados, item.GetRawText());
+                    var dados = item.Deserialize<ContratacaoPncpDto>(OpcoesJson);
+                    if (dados?.NumeroControlePncp is not null && !mapa.ContainsKey(dados.NumeroControlePncp))
+                    {
+                        mapa[dados.NumeroControlePncp] = new ContratacaoPncp(dados, item.GetRawText());
+                    }
                 }
+
+                if (paginaAtual >= paginaPub.TotalPaginas)
+                    break;
             }
         }
+
+        _paginaInicialCiclo = _paginaInicialCiclo >= 15 ? 1 : _paginaInicialCiclo + paginasPorCiclo;
 
         _logger.LogInformation("PNCP: {Quantidade} contratações únicas obtidas", mapa.Count);
         return mapa.Values.ToList();
