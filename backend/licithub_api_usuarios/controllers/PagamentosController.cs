@@ -34,7 +34,7 @@ public sealed class PagamentosController(
             return Ok(new CheckoutMercadoPagoResponse
             {
                 ModoSimulado = true,
-                Mensagem = "Assinatura ativada em modo demonstração."
+                Mensagem = "Checkout em modo demonstração."
             });
         }
 
@@ -60,10 +60,18 @@ public sealed class PagamentosController(
                 ["failure"] = $"{frontendBase}/#/?pagamento=falha&plano={planoEncoded}",
                 ["pending"] = $"{frontendBase}/#/login?pagamento=pendente&plano={planoEncoded}"
             },
-            ["auto_return"] = "approved",
             ["external_reference"] = $"licithub-{request.PlanoId.Trim()}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
         };
 
+        // Regra crítica: Mercado Pago rejeita auto_return quando back_urls aponta para localhost/127.0.0.1
+        var ehAmbienteLocal = frontendBase.Contains("localhost", StringComparison.OrdinalIgnoreCase)
+            || frontendBase.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase);
+        if (!ehAmbienteLocal)
+        {
+            payload["auto_return"] = "approved";
+        }
+
+        // Só envia payer.email se informado e contiver '@'
         if (!string.IsNullOrWhiteSpace(request.EmailPagador) && request.EmailPagador.Contains('@'))
         {
             payload["payer"] = new Dictionary<string, string>
@@ -87,17 +95,19 @@ public sealed class PagamentosController(
 
             if (!response.IsSuccessStatusCode)
             {
+                Console.WriteLine($"[MercadoPago] Erro HTTP {(int)response.StatusCode}: {responseBody}");
                 logger.LogError(
                     "Mercado Pago retornou HTTP {StatusCode} ao criar preferência para {PlanoId}: {Body}",
                     (int)response.StatusCode,
                     request.PlanoId,
                     responseBody);
 
-                return StatusCode(StatusCodes.Status502BadGateway, new ProblemDetails
+                var detalhe = ExtrairDetalheErroMercadoPago(responseBody);
+                return StatusCode((int)response.StatusCode >= 500 ? StatusCodes.Status502BadGateway : StatusCodes.Status400BadRequest, new ProblemDetails
                 {
-                    Status = StatusCodes.Status502BadGateway,
+                    Status = (int)response.StatusCode,
                     Title = "Falha ao iniciar checkout no Mercado Pago",
-                    Detail = "Não foi possível gerar a preferência de pagamento no momento. Tente novamente."
+                    Detail = $"Erro Mercado Pago (HTTP {(int)response.StatusCode}): {detalhe}"
                 });
             }
 
@@ -114,18 +124,29 @@ public sealed class PagamentosController(
                 ? idProp.GetString()
                 : null;
 
-            var checkoutUrl = !string.IsNullOrWhiteSpace(sandboxInitPoint)
-                ? sandboxInitPoint
-                : initPoint;
+            string? checkoutUrl;
+            if (accessToken!.StartsWith("TEST-", StringComparison.OrdinalIgnoreCase))
+            {
+                checkoutUrl = !string.IsNullOrWhiteSpace(sandboxInitPoint) ? sandboxInitPoint : initPoint;
+            }
+            else if (accessToken.StartsWith("APP_USR-", StringComparison.OrdinalIgnoreCase))
+            {
+                checkoutUrl = !string.IsNullOrWhiteSpace(initPoint) ? initPoint : sandboxInitPoint;
+            }
+            else
+            {
+                checkoutUrl = !string.IsNullOrWhiteSpace(initPoint) ? initPoint : sandboxInitPoint;
+            }
 
             if (string.IsNullOrWhiteSpace(checkoutUrl))
             {
+                Console.WriteLine($"[MercadoPago] Preferência criada sem init_point: {responseBody}");
                 logger.LogError("Resposta do Mercado Pago sem sandbox_init_point/init_point: {Body}", responseBody);
                 return StatusCode(StatusCodes.Status502BadGateway, new ProblemDetails
                 {
                     Status = StatusCodes.Status502BadGateway,
                     Title = "Resposta inválida do Mercado Pago",
-                    Detail = "A preferência foi criada sem URL de checkout."
+                    Detail = "Erro Mercado Pago: preferência criada sem URL de checkout."
                 });
             }
 
@@ -138,12 +159,13 @@ public sealed class PagamentosController(
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            Console.WriteLine($"[MercadoPago] Exceção de comunicação: {ex.Message}");
             logger.LogError(ex, "Erro de comunicação com a API do Mercado Pago.");
             return StatusCode(StatusCodes.Status502BadGateway, new ProblemDetails
             {
                 Status = StatusCodes.Status502BadGateway,
                 Title = "Serviço de pagamento indisponível",
-                Detail = "Não foi possível conectar ao Mercado Pago. Tente novamente em instantes."
+                Detail = $"Erro Mercado Pago (conexão): {ex.Message}"
             });
         }
     }
@@ -173,9 +195,38 @@ public sealed class PagamentosController(
             return true;
         }
 
-        return token.Contains("SEU_TOKEN", StringComparison.OrdinalIgnoreCase)
+        return token.StartsWith("COLE_", StringComparison.OrdinalIgnoreCase)
+            || token.Contains("SEU_TOKEN", StringComparison.OrdinalIgnoreCase)
             || token.Contains("PLACEHOLDER", StringComparison.OrdinalIgnoreCase)
             || token.Contains("YOUR_ACCESS_TOKEN", StringComparison.OrdinalIgnoreCase)
             || token.StartsWith("APP_USR-XXXX", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ExtrairDetalheErroMercadoPago(string responseBody)
+    {
+        if (string.IsNullOrWhiteSpace(responseBody))
+        {
+            return "Resposta vazia da API.";
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(responseBody);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("message", out var msg) && !string.IsNullOrWhiteSpace(msg.GetString()))
+            {
+                return msg.GetString()!;
+            }
+            if (root.TryGetProperty("error", out var err) && !string.IsNullOrWhiteSpace(err.GetString()))
+            {
+                return err.GetString()!;
+            }
+        }
+        catch
+        {
+            // Mantém o corpo bruto caso não seja JSON válido.
+        }
+
+        return responseBody.Length > 300 ? $"{responseBody[..300]}..." : responseBody;
     }
 }
