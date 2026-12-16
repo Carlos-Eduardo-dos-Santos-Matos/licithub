@@ -13,12 +13,12 @@ typedef FutureListaDocs = Future<List<DocumentoEmpresa>>;
 
 const String apiLicitacoesUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://localhost:5173',
+  defaultValue: 'https://licithub.tech',
 );
 
 const String apiUsuariosUrl = String.fromEnvironment(
   'AUTH_BASE_URL',
-  defaultValue: 'http://localhost:5174',
+  defaultValue: 'https://licithub.tech',
 );
 
 class SessaoUsuario {

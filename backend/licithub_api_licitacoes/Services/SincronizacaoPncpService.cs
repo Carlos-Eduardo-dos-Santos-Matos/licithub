@@ -63,7 +63,7 @@ public class SincronizacaoPncpService : BackgroundService
 
             return new ResultadoSincronizacaoDto(
                 true,
-                $"Sincronização concluída: {resultado.Gravados} editais gravados no MySQL.",
+                $"Sincronização concluída: {resultado.Gravados} oportunidades atualizadas com o PNCP.",
                 contratacoes.Count,
                 resultado.Gravados,
                 resultado.Descartados);
