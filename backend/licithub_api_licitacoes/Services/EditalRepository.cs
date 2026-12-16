@@ -253,7 +253,17 @@ public class EditalRepository
     }
 
     public async Task<ResultadoBuscaLicitacoesDto> BuscarLicitacoesAsync(
-        string? termo, string? uf, decimal? valorMinimo, string? modalidade, string? situacao, string? municipio, int pagina, int tamanhoPagina)
+        string? termo,
+        string? uf,
+        decimal? valorMinimo,
+        decimal? valorMaximo = null,
+        string? modalidade = null,
+        string? situacao = null,
+        string? municipio = null,
+        bool? apenasAbertas = null,
+        string? ordenarPor = null,
+        int pagina = 1,
+        int tamanhoPagina = 20)
     {
         pagina = Math.Max(1, pagina);
         tamanhoPagina = Math.Clamp(tamanhoPagina, 5, 100);
@@ -300,6 +310,12 @@ public class EditalRepository
             parametros.Add(new MySqlParameter("@ValorMin", valorMinimo.Value));
         }
 
+        if (valorMaximo.HasValue && valorMaximo.Value > 0)
+        {
+            filtros.Add("l.vl_estimado IS NOT NULL AND l.vl_estimado <= @ValorMax");
+            parametros.Add(new MySqlParameter("@ValorMax", valorMaximo.Value));
+        }
+
         if (!string.IsNullOrWhiteSpace(modalidade))
         {
             filtros.Add("l.nm_modalidade LIKE @Modalidade");
@@ -318,6 +334,19 @@ public class EditalRepository
             parametros.Add(new MySqlParameter("@Municipio", $"%{municipio.Trim()}%"));
         }
 
+        if (apenasAbertas == true)
+        {
+            filtros.Add("(l.dh_fim_propostas IS NULL OR l.dh_fim_propostas >= UTC_TIMESTAMP())");
+        }
+
+        var orderBy = (ordenarPor ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "prazo_proximo" => "l.dh_fim_propostas IS NULL, l.dh_fim_propostas ASC, l.id_licitacao DESC",
+            "maior_valor" => "l.vl_estimado IS NULL, l.vl_estimado DESC, l.id_licitacao DESC",
+            "menor_valor" => "l.vl_estimado IS NULL, l.vl_estimado ASC, l.id_licitacao DESC",
+            _ => "l.dh_publicacao IS NULL, l.dh_publicacao DESC, l.id_licitacao DESC"
+        };
+
         var where = filtros.Count > 0 ? "WHERE " + string.Join(" AND ", filtros) : "";
 
         using var cmdCount = new MySqlCommand(
@@ -333,7 +362,7 @@ public class EditalRepository
             FROM tb_licitacoes l
             INNER JOIN tb_orgaos o ON o.id_orgao = l.id_orgao
             {where}
-            ORDER BY l.dh_publicacao IS NULL, l.dh_publicacao DESC, l.id_licitacao DESC
+            ORDER BY {orderBy}
             LIMIT @Limit OFFSET @Offset", conexao);
 
         foreach (var p in parametros) cmdLista.Parameters.Add(new MySqlParameter(p.ParameterName, p.Value));

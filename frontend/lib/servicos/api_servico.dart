@@ -460,8 +460,18 @@ class _EntradaCache<T> {
 _EntradaCache<RegistroJson>? _cacheDashboard;
 FutureRegistro? _inflightDashboard;
 
-final Map<String, _EntradaCache<List<Edital>>> _cacheLicitacoes = {};
-final Map<String, FutureListaEditais> _inflightLicitacoes = {};
+class ResultadoBuscaEditais {
+  final int total;
+  final List<Edital> itens;
+
+  const ResultadoBuscaEditais({
+    required this.total,
+    required this.itens,
+  });
+}
+
+final Map<String, _EntradaCache<ResultadoBuscaEditais>> _cacheLicitacoes = {};
+final Map<String, Future<ResultadoBuscaEditais>> _inflightLicitacoes = {};
 
 _EntradaCache<ListaRegistros>? _cacheFunil;
 FutureListaRegistros? _inflightFunil;
@@ -590,12 +600,15 @@ FutureRegistro sincronizarPncpAgora() async {
   return jsonDecode(response.body) as RegistroJson;
 }
 
-FutureListaEditais buscarLicitacoes({
+Future<ResultadoBuscaEditais> buscarLicitacoesComTotal({
   String? termo,
   String? uf,
   double? valorMinimo,
+  double? valorMaximo,
   String? modalidade,
   String? situacao,
+  bool apenasAbertas = false,
+  String ordenarPor = 'recentes',
   int pagina = 1,
   int tamanhoPagina = 50,
 }) {
@@ -605,10 +618,14 @@ FutureListaEditais buscarLicitacoes({
     if (termo != null && termo.trim().isNotEmpty) 'q': termo.trim(),
     if (uf != null && uf.trim().isNotEmpty) 'uf': uf.trim(),
     if (valorMinimo != null && valorMinimo > 0) 'valorMin': '$valorMinimo',
+    if (valorMaximo != null && valorMaximo > 0) 'valorMax': '$valorMaximo',
     if (modalidade != null && modalidade.trim().isNotEmpty)
       'modalidade': modalidade.trim(),
     if (situacao != null && situacao.trim().isNotEmpty)
       'situacao': situacao.trim(),
+    if (apenasAbertas) 'apenasAbertas': 'true',
+    if (ordenarPor.trim().isNotEmpty && ordenarPor != 'recentes')
+      'ordenarPor': ordenarPor.trim(),
   };
 
   final uri = Uri.parse(
@@ -647,16 +664,46 @@ FutureListaEditais buscarLicitacoes({
           ),
         )
         .toList();
+    final total = (body['total'] as num?)?.toInt() ?? editais.length;
+    final resultado = ResultadoBuscaEditais(total: total, itens: editais);
+
     _cacheLicitacoes[chave] = _EntradaCache(
-      editais,
+      resultado,
       DateTime.now().add(_ttlCachePainel),
     );
-    return editais;
+    return resultado;
   }();
 
   _inflightLicitacoes[chave] = futuro;
   futuro.whenComplete(() => _inflightLicitacoes.remove(chave));
   return futuro;
+}
+
+FutureListaEditais buscarLicitacoes({
+  String? termo,
+  String? uf,
+  double? valorMinimo,
+  double? valorMaximo,
+  String? modalidade,
+  String? situacao,
+  bool apenasAbertas = false,
+  String ordenarPor = 'recentes',
+  int pagina = 1,
+  int tamanhoPagina = 50,
+}) async {
+  final resultado = await buscarLicitacoesComTotal(
+    termo: termo,
+    uf: uf,
+    valorMinimo: valorMinimo,
+    valorMaximo: valorMaximo,
+    modalidade: modalidade,
+    situacao: situacao,
+    apenasAbertas: apenasAbertas,
+    ordenarPor: ordenarPor,
+    pagina: pagina,
+    tamanhoPagina: tamanhoPagina,
+  );
+  return resultado.itens;
 }
 
 Future<Edital> buscarDetalhesEdital(Edital base) async {

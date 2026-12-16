@@ -152,14 +152,17 @@ app.MapGet("/api/licitacoes", async (
     string? q,
     string? uf,
     decimal? valorMin,
+    decimal? valorMax,
     string? modalidade,
     string? situacao,
     string? municipio,
+    bool? apenasAbertas,
+    string? ordenarPor,
     int pagina = 1,
     int tamanhoPagina = 20) =>
 {
     var resultado = await repository.BuscarLicitacoesAsync(
-        q, uf, valorMin, modalidade, situacao, municipio, pagina, tamanhoPagina);
+        q, uf, valorMin, valorMax, modalidade, situacao, municipio, apenasAbertas, ordenarPor, pagina, tamanhoPagina);
     return Results.Ok(resultado);
 }).RequireRateLimiting("padrao");
 
